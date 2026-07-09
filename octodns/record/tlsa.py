@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 
@@ -11,11 +8,6 @@ from .validator import ValidationReason, ValueValidator
 
 
 class TlsaValueValidator(ValueValidator):
-    '''
-    Validates TLSA rdata: ``certificate_usage`` in [0, 3],
-    ``selector`` in [0, 1], ``matching_type`` in [0, 2], and
-    ``certificate_association_data`` is present.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -98,23 +90,6 @@ class TlsaValueValidator(ValueValidator):
 
 
 class TlsaValueRfcValidator(ValueValidator):
-    '''
-    Strict TLSA rdata validator per RFC 6698.
-
-    - ``certificate_usage``, ``selector``, and ``matching_type`` must each be
-      integers in [0, 255] (uint8 fields).
-    - ``certificate_association_data`` must be a valid hexadecimal string.
-    - When ``matching_type`` is 1 (SHA-256), the data must be exactly 64 hex
-      characters (32 bytes).
-    - When ``matching_type`` is 2 (SHA-512), the data must be exactly 128 hex
-      characters (64 bytes).
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     _hex_re = re.compile(r'^[0-9a-fA-F]+$')
     _matching_type_lengths = {1: 64, 2: 128}
@@ -179,21 +154,6 @@ class TlsaValueRfcValidator(ValueValidator):
 
 
 class TlsaValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that TLSA records do not use matching_type 0 (full
-    DER-encoded certificate or public key stored verbatim).
-
-    RFC 7671 §4.1 advises against matching_type 0 in production:
-    any certificate renewal requires a DNS update before the new
-    certificate can be used.  Use matching_type 1 (SHA-256) or
-    2 (SHA-512) instead.
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -247,40 +207,7 @@ class TlsaValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(self, value):
-        try:
-            (
-                certificate_usage,
-                selector,
-                matching_type,
-                certificate_association_data,
-            ) = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            certificate_usage = int(certificate_usage)
-        except ValueError:
-            pass
-        try:
-            selector = int(selector)
-        except ValueError:
-            pass
-        try:
-            matching_type = int(matching_type)
-        except ValueError:
-            pass
-        certificate_association_data = unquote(certificate_association_data)
-        return {
-            'certificate_usage': certificate_usage,
-            'selector': selector,
-            'matching_type': matching_type,
-            'certificate_association_data': certificate_association_data,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -288,49 +215,20 @@ class TlsaValue(EqualityTupleMixin, dict):
                 'certificate_usage': int(value.get('certificate_usage', 0)),
                 'selector': int(value.get('selector', 0)),
                 'matching_type': int(value.get('matching_type', 0)),
-                # force to str (hex-only values may be coerced to int) and
-                # normalize to lowercase for case-insensitive comparison
                 'certificate_association_data': str(
                     value['certificate_association_data']
                 ).lower(),
             }
         )
 
-    @property
-    def certificate_usage(self):
-        return self['certificate_usage']
 
-    @certificate_usage.setter
-    def certificate_usage(self, value):
-        self['certificate_usage'] = value
 
-    @property
-    def selector(self):
-        return self['selector']
 
-    @selector.setter
-    def selector(self, value):
-        self['selector'] = value
 
-    @property
-    def matching_type(self):
-        return self['matching_type']
 
-    @matching_type.setter
-    def matching_type(self, value):
-        self['matching_type'] = value
 
-    @property
-    def certificate_association_data(self):
-        return self['certificate_association_data']
 
-    @certificate_association_data.setter
-    def certificate_association_data(self, value):
-        self['certificate_association_data'] = value
 
-    @property
-    def rdata_text(self):
-        return f'{self.certificate_usage} {self.selector} {self.matching_type} {self.certificate_association_data}'
 
     def template(self, params):
         if '{' not in self.certificate_association_data:
@@ -341,13 +239,6 @@ class TlsaValue(EqualityTupleMixin, dict):
         )
         return new
 
-    def _equality_tuple(self):
-        return (
-            self.certificate_usage,
-            self.selector,
-            self.matching_type,
-            self.certificate_association_data,
-        )
 
     def __repr__(self):
         return f"'{self.certificate_usage} {self.selector} {self.matching_type} {self.certificate_association_data}'"

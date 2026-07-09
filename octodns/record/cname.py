@@ -1,6 +1,3 @@
-#
-#
-#
 
 from .base import Record, ValueMixin
 from .dynamic import _DynamicMixin
@@ -13,10 +10,6 @@ class CnameValue(_TargetValue):
 
 
 class CnameRootValidator(RecordValidator):
-    '''
-    Rejects CNAME records at the zone root, which are prohibited by
-    RFC 1034/2181.
-    '''
 
     def validate(self, record_cls, name, fqdn, data, disabled=None):
         if name == '':

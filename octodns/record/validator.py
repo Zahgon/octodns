@@ -1,6 +1,3 @@
-#
-#
-#
 
 from collections import defaultdict
 from logging import getLogger
@@ -56,70 +53,13 @@ class ValidatorRegistry:
                     if validator.sets is None or sets & validator.sets:
                         active[_type][validator.id] = validator
 
-    def enable(self, id, types=None):
-        validator = None
-        for available in (self.available_record, self.available_value):
-            for bucket in available.values():
-                if id in bucket:
-                    validator = bucket[id]
-                    break
-            if validator is not None:
-                break
-        if validator is None:
-            raise RecordException(f'Unknown validator id "{id}"')
-        active = (
-            self.active_record
-            if isinstance(validator, RecordValidator)
-            else self.active_value
-        )
-        keys = ('*',) if types is None else types
-        for key in keys:
-            active[key][id] = validator
 
-    def disable(self, validator_id, types=None):
-        if validator_id.startswith('_'):
-            raise RecordException(
-                f'Cannot disable bridge validator "{validator_id}"'
-            )
-        removed = 0
-        if types is None:
-            for registry in (self.active_record, self.active_value):
-                for bucket in registry.values():
-                    if bucket.pop(validator_id, None) is not None:
-                        removed += 1
-        else:
-            for key in types:
-                for registry in (self.active_record, self.active_value):
-                    if (
-                        key in registry
-                        and registry[key].pop(validator_id, None) is not None
-                    ):
-                        removed += 1
-        return removed
 
     def reset_active(self):
         self.active_record.clear()
         self.active_value.clear()
 
-    def registered(self):
-        return {
-            'record': {
-                k: list(v.values()) for k, v in self.active_record.items()
-            },
-            'value': {
-                k: list(v.values()) for k, v in self.active_value.items()
-            },
-        }
 
-    def available(self):
-        return {
-            'record': {
-                k: list(v.values()) for k, v in self.available_record.items()
-            },
-            'value': {
-                k: list(v.values()) for k, v in self.available_value.items()
-            },
-        }
 
     def process_record(self, record_cls, name, fqdn, data, disabled=None):
         if not self.configured:
@@ -183,25 +123,8 @@ class ValidatorRegistry:
 
 
 class ValidationReason(str):
-    '''
-    A single validation failure reason.
-
-    Behaves as a plain ``str`` (its content is the bare, human-readable
-    reason text) so existing code that compares or joins reasons as
-    strings keeps working unchanged. In addition it carries the set of
-    ``records`` the failure applies to and the ``validator_id`` of the
-    validator that produced it, which ``__str__`` uses to append context
-    and ``, via: <validator_id>`` attribution — richer output that only
-    appears where a caller explicitly renders with ``str(reason)``
-    (e.g. in ``ValidationError`` messages); plain string joins/comparisons
-    see only the bare reason.
-    '''
 
     def __new__(cls, reason, records=(), validator_id=None):
-        # str content is fixed at __new__ time (str is immutable), so this
-        # must exist to make the content `reason` alone; otherwise str.__new__
-        # would be called with `records`/`validator_id` too and raise a
-        # TypeError.
         return super().__new__(cls, reason)
 
     def __init__(self, reason, records=(), validator_id=None):
@@ -214,9 +137,6 @@ class ValidationReason(str):
         self.reason = reason
         self.records = set(records)
 
-    @property
-    def lenient(self):
-        return bool(self.records) and all(r.lenient for r in self.records)
 
     def __str__(self):
         msg = self.reason
@@ -247,34 +167,6 @@ def _as_reason(reason, validator_id, warn=True):
 
 
 class RecordValidator:
-    '''
-    Base class for record-level validators.
-
-    Subclasses override ``validate`` to return a list of reason strings
-    describing any validation failures. An empty list indicates the record is
-    valid. ``record_cls`` is the concrete Record subclass being validated and
-    gives validators access to class-level attributes (``_type``,
-    ``_value_type``, etc.) when needed. Attributes consulted only by a
-    validator should live on the validator instance (``self``);
-    ``record_cls`` is only the right home for state that's shared across
-    the record and its validators.
-
-    Every validator instance has a non-empty ``id`` — a short, stable,
-    kebab-case identifier used to reference the validator in the registry
-    (e.g. for config-driven disabling). Built-ins are constructed at
-    import time with their well-known id (e.g. ``NameValidator('name')``).
-    Config-registered validators receive their config key as ``id``
-    automatically. Underscore-prefixed ids (e.g. ``_values-type``) are
-    reserved for framework-internal bridge validators that must always
-    run.
-
-    A config-registered validator whose id matches a built-in's
-    *replaces* that built-in in the registry — e.g. defining a
-    ``validators:`` entry named ``name-rfc`` swaps out the built-in
-    ``NameValidator`` for the custom instance. This is the supported way
-    to tweak a built-in's parameters without disabling it and inventing a
-    new id.
-    '''
 
     def __init__(self, id, sets=None):
         '''
@@ -353,31 +245,6 @@ class RecordValidator:
 
 
 class ValueValidator:
-    '''
-    Base class for value-level validators.
-
-    Subclasses override ``validate`` to return a list of ``ValidationReason``
-    objects describing any validation failures. An empty list indicates the value is
-    valid. ``value_cls`` is the concrete value class being validated.
-    Per-instance configuration should live on the validator instance
-    (``self``); ``value_cls`` is only the right home for state that's
-    shared across the value class and its validators.
-
-    Every validator instance has a non-empty ``id`` — a short, stable,
-    kebab-case identifier used to reference the validator in the registry
-    (e.g. for config-driven disabling). Built-ins are constructed at
-    import time with their well-known id (e.g. ``MxValueValidator('mx-value')``).
-    Config-registered validators receive their config key as ``id``
-    automatically. Underscore-prefixed ids are reserved for
-    framework-internal bridge validators that must always run.
-
-    A config-registered validator whose id matches a built-in's
-    *replaces* that built-in in the registry. Built-in value validators
-    are registered per record ``type`` (e.g. ``mx-value`` under ``MX``),
-    so overriding one requires passing the matching ``types:`` in config
-    — a bare override with no ``types`` registers under ``'*'`` instead
-    and does not replace the type-specific built-in.
-    '''
 
     def __init__(self, id, sets=None):
         '''

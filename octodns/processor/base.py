@@ -1,59 +1,11 @@
-#
-#
-#
 
 
 class ProcessorException(Exception):
-    '''
-    Exception raised when a processor encounters an error during processing.
-
-    A subclass of this exception can be raised by processors when they
-    encounter invalid configurations, unsupported operations, or other
-    processing errors.
-    '''
 
     pass
 
 
 class BaseProcessor(object):
-    '''
-    Base class for all octoDNS processors.
-
-    Processors provide hooks into the octoDNS sync process to modify zones and
-    records at various stages. They can be used to filter, transform, or
-    validate DNS records before planning and applying changes.
-
-    Processors are executed in the order they are configured and can modify:
-
-    - **Source zones** (after sources populate, before planning)
-    - **Target zones** (after target populates, before planning)
-    - **Source and target zones** (just before computing changes)
-    - **Plans** (after planning, before applying)
-
-    Subclasses should override one or more of the ``process_*`` methods to
-    implement custom processing logic.
-
-    Example usage::
-
-      processors:
-        my-processor:
-          class: my.custom.processor.MyProcessor
-          # processor-specific configuration
-
-      zones:
-        example.com.:
-          sources:
-            - config
-          processors:
-            - my-processor
-          targets:
-            - route53
-
-    See Also:
-        - :class:`octodns.processor.filter.TypeAllowlistFilter`
-        - :class:`octodns.processor.ownership.OwnershipProcessor`
-        - :class:`octodns.processor.acme.AcmeMangingProcessor`
-    '''
 
     def __init__(self, name, lenient=False):
         '''
@@ -71,7 +23,6 @@ class BaseProcessor(object):
            The ``name`` parameter is deprecated and will be removed in
            version 2.0. Use ``id`` instead.
         '''
-        # TODO: name is DEPRECATED, remove in 2.0
         self.id = self.name = name
         self.lenient = lenient
 
@@ -198,46 +149,4 @@ class BaseProcessor(object):
         return desired, existing
 
     def process_plan(self, plan, sources, target, lenient=False):
-        '''
-        Process the plan after it has been computed.
-
-        Called after the planning phase has completed. Provides an opportunity
-        for the processor to modify the plan, thus changing the actions that
-        will be displayed and potentially applied.
-
-        :param plan: The computed plan containing the changes to be applied.
-                     May be None if no changes were detected.
-        :type plan: octodns.provider.plan.Plan or None
-        :param sources: List of source providers for this zone. May be empty
-                        for aliased zones.
-        :type sources: list[octodns.provider.base.BaseProvider]
-        :param target: The target provider for which the plan was created.
-        :type target: octodns.provider.base.BaseProvider
-        :param lenient: When True, relaxed validation rules should be applied
-                        when modifying zone records.
-        :type lenient: bool
-
-        :return: The modified plan, which may be the same object passed in,
-                 a newly created Plan, or None if no changes are needed.
-        :rtype: octodns.provider.plan.Plan or None
-
-        .. important::
-           - ``plan`` may be None if no changes were detected; if so, a ``Plan``
-             may still be created and returned.
-           - May modify ``plan.changes`` directly or create a new ``Plan``.
-           - Does not have to modify ``plan.desired`` and/or ``plan.existing`` to
-             line up with any modifications made to ``plan.changes``.
-           - Should copy over ``plan.exists``, ``plan.update_pcent_threshold``,
-             and ``plan.delete_pcent_threshold`` when creating a new ``Plan``.
-           - Must return a ``Plan`` which may be ``plan`` or can be a newly
-             created one with ``plan.desired`` and ``plan.existing`` copied over
-             as-is or modified.
-           - Sources may be empty, as will be the case for aliased zones.
-           - Implementations should combine ``self.lenient or lenient`` and pass
-             the result to any record and zone calls that accept ``lenient`` as
-             a parameter, e.g. ``zone.add_record(..., lenient=lenient)``.
-        '''
-        # plan may be None if no changes were detected up until now, the
-        # process may still create a plan.
-        # sources may be empty, as will be the case for aliased zones
-        return plan
+        pass

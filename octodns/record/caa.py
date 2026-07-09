@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 
@@ -11,10 +8,6 @@ from .validator import ValidationReason, ValueValidator
 
 
 class CaaValueValidator(ValueValidator):
-    '''
-    Validates CAA rdata: ``flags`` is an integer in [0, 255], and
-    ``tag`` and ``value`` are present.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -47,19 +40,6 @@ class CaaValueValidator(ValueValidator):
 
 
 class CaaValueRfcValidator(ValueValidator):
-    '''
-    Strict CAA rdata validator per RFC 8659 §4.1.
-
-    - ``flags`` must be 0 or 128 — only bit 0 (Issuer Critical) is
-      defined; all other bits are reserved and must be zero.
-    - ``tag`` must match ``[a-zA-Z0-9]+``.
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     _tag_re = re.compile(r'^[a-zA-Z0-9]+$')
 
@@ -103,21 +83,6 @@ class CaaValueRfcValidator(ValueValidator):
 
 
 class CaaValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that CAA records include an explicit ``issuewild`` property
-    whenever an ``issue`` property is present.
-
-    Per RFC 8659 §4.2, wildcard certificate issuance falls back to
-    ``issue`` policy when no ``issuewild`` record exists; omitting
-    ``issuewild`` makes the wildcard-issuance policy implicit rather
-    than explicit.
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         tags = {v.get('tag') for v in data}
@@ -132,7 +97,6 @@ class CaaValueBestPracticeValidator(ValueValidator):
 
 
 class CaaValue(EqualityTupleMixin, dict):
-    # https://tools.ietf.org/html/rfc8659
 
     VALIDATORS = [
         CaaValueValidator('caa-value', sets={'legacy'}),
@@ -154,24 +118,7 @@ class CaaValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        try:
-            # value may contain whitepsace
-            flags, tag, value = value.split(' ', 2)
-        except ValueError:
-            raise RrParseError()
-        try:
-            flags = int(flags)
-        except ValueError:
-            pass
-        tag = unquote(tag)
-        value = unquote(value)
-        return {'flags': flags, 'tag': tag, 'value': value}
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -182,37 +129,13 @@ class CaaValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def flags(self):
-        return self['flags']
 
-    @flags.setter
-    def flags(self, value):
-        self['flags'] = value
 
-    @property
-    def tag(self):
-        return self['tag']
 
-    @tag.setter
-    def tag(self, value):
-        self['tag'] = value
 
-    @property
-    def value(self):
-        return self['value']
 
-    @value.setter
-    def value(self, value):
-        self['value'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return f'{self.flags} {self.tag} {self.value}'
 
     def template(self, params):
         if '{' not in self.value:
@@ -221,8 +144,6 @@ class CaaValue(EqualityTupleMixin, dict):
         new.value = new.value.format(**params)
         return new
 
-    def _equality_tuple(self):
-        return (self.flags, self.tag, self.value)
 
     def __repr__(self):
         return f'{self.flags} {self.tag} "{self.value}"'

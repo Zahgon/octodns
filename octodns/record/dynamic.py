@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 from collections import defaultdict
@@ -14,12 +11,6 @@ from .validator import RecordValidator, ValidationReason
 
 
 class DynamicValidator(RecordValidator):
-    '''
-    Validates the ``dynamic`` block of a dynamic record: the pools
-    structure (fallback chains, value types, status flags), the rules
-    list (geo/subnet targeting and pool references), and that no pools
-    are defined but unused.
-    '''
 
     def validate(self, record_cls, name, fqdn, data, disabled=None):
         reasons = []
@@ -83,7 +74,6 @@ class _DynamicPool(object):
         ]
         values.sort(key=lambda d: d['value'])
 
-        # normalize weight of a single-value pool
         if len(values) == 1:
             weight = data['values'][0].get('weight', 1)
             if weight != 1:
@@ -100,8 +90,6 @@ class _DynamicPool(object):
             'values': values,
         }
 
-    def _data(self):
-        return self.data
 
     def __eq__(self, other):
         if not isinstance(other, _DynamicPool):
@@ -133,8 +121,6 @@ class _DynamicRule(object):
         except KeyError:
             pass
 
-    def _data(self):
-        return self.data
 
     def __eq__(self, other):
         if not isinstance(other, _DynamicRule):
@@ -153,14 +139,6 @@ class _Dynamic(object):
         self.pools = pools
         self.rules = rules
 
-    def _data(self):
-        pools = {}
-        for _id, pool in self.pools.items():
-            pools[_id] = pool._data()
-        rules = []
-        for rule in self.rules:
-            rules.append(rule._data())
-        return {'pools': pools, 'rules': rules}
 
     def __eq__(self, other):
         if not isinstance(other, _Dynamic):
@@ -360,11 +338,9 @@ class _DynamicMixin(object):
                             )
                         )
 
-                # Check for loops
                 fallback = pools[_id].get('fallback', None)
                 seen = [_id, fallback]
                 while fallback is not None:
-                    # See if there's a next fallback
                     fallback = pools.get(fallback, {}).get('fallback', None)
                     if fallback in seen:
                         loop = ' -> '.join(seen)
@@ -374,7 +350,6 @@ class _DynamicMixin(object):
                                 validator_id=validator_id,
                             )
                         )
-                        # exit the loop
                         break
                     seen.append(fallback)
 
@@ -442,8 +417,6 @@ class _DynamicMixin(object):
                     pools_seen.add(pool)
 
                 if i > 0:
-                    # validate that rules are ordered as:
-                    # subnets-only > subnets + geos > geos-only
                     previous_subnets = rules[i - 1].get('subnets', [])
                     previous_geos = rules[i - 1].get('geos', [])
                     if subnets and geos:
@@ -494,13 +467,8 @@ class _DynamicMixin(object):
                         try:
                             networks.append(Subnets.parse(subnet))
                         except:
-                            # previous loop will log any invalid subnets, here we
-                            # process only valid ones and skip invalid ones
                             pass
 
-                    # sort subnets from largest to smallest so that we can
-                    # detect rule that have needlessly targeted a more specific
-                    # subnet along with a larger subnet that already contains it
                     sorted_networks = sorted(
                         networks, key=lambda n: (n.version, n)
                     )
@@ -532,9 +500,6 @@ class _DynamicMixin(object):
                         )
                     )
                 else:
-                    # sorted so that NA would come before NA-US so that the code
-                    # below can detect rules that have needlessly targeted a
-                    # more specific location along with it's parent/ancestor
                     for geo in sorted(geos):
                         reasons.extend(
                             GeoCodes.validate(
@@ -544,9 +509,6 @@ class _DynamicMixin(object):
                             )
                         )
 
-                        # have we ever seen a broader version of the geo we're
-                        # currently looking at, e.g. geo=NA-US and there was a
-                        # previous rule with NA
                         for seen, where in geos_seen.items():
                             if geo == seen:
                                 reasons.append(
@@ -583,7 +545,6 @@ class _DynamicMixin(object):
         if 'dynamic' not in data:
             return
 
-        # pools
         try:
             pools = dict(data['dynamic']['pools'])
         except:
@@ -592,7 +553,6 @@ class _DynamicMixin(object):
         for _id, pool in sorted(pools.items()):
             pools[_id] = _DynamicPool(_id, pool, self._value_type)
 
-        # rules
         try:
             rules = list(data['dynamic']['rules'])
         except:
@@ -602,14 +562,8 @@ class _DynamicMixin(object):
         for i, rule in enumerate(rules):
             parsed.append(_DynamicRule(i, rule))
 
-        # dynamic
         self.dynamic = _Dynamic(pools, parsed)
 
-    def _data(self):
-        ret = super()._data()
-        if self.dynamic:
-            ret['dynamic'] = self.dynamic._data()
-        return ret
 
     def changes(self, other, target):
         if target.SUPPORTS_DYNAMIC:
@@ -618,11 +572,7 @@ class _DynamicMixin(object):
         return super().changes(other, target)
 
     def __repr__(self):
-        # TODO: improve this whole thing, we need multi-line...
         if self.dynamic:
-            # TODO: this hack can't going to cut it, as part of said
-            # improvements the value types should deal with serializing their
-            # value
             try:
                 values = self.values
             except AttributeError:

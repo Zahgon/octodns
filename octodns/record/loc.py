@@ -1,6 +1,3 @@
-#
-#
-#
 
 from ..equality import EqualityTupleMixin
 from .base import Record, ValuesMixin, unquote
@@ -9,13 +6,6 @@ from .validator import ValidationReason, ValueValidator
 
 
 class LocValueValidator(ValueValidator):
-    '''
-    Validates LOC rdata per RFC 1876: latitude/longitude degrees and
-    minutes are integers in their respective ranges, the seconds,
-    altitude, size, and precision fields are floats in range, and the
-    ``lat_direction`` (N/S) and ``long_direction`` (E/W) are valid
-    cardinal directions.
-    '''
 
     def validate(self, value_cls, data, _type):
         int_keys = [
@@ -135,10 +125,6 @@ class LocValueValidator(ValueValidator):
 
 
 class LocValue(EqualityTupleMixin, dict):
-    # TODO: this does not really match the RFC, but it's stuck using the details
-    # of how the type was impelemented. Would be nice to rework things to match
-    # while maintaining backwards compatibility.
-    # https://www.rfc-editor.org/rfc/rfc1876.html
 
     VALIDATORS = [LocValueValidator('loc-value-rfc', sets={'legacy', 'strict'})]
 
@@ -208,86 +194,7 @@ class LocValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        try:
-            value = value.replace('m', '')
-            (
-                lat_degrees,
-                lat_minutes,
-                lat_seconds,
-                lat_direction,
-                long_degrees,
-                long_minutes,
-                long_seconds,
-                long_direction,
-                altitude,
-                size,
-                precision_horz,
-                precision_vert,
-            ) = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            lat_degrees = int(lat_degrees)
-        except ValueError:
-            pass
-        try:
-            lat_minutes = int(lat_minutes)
-        except ValueError:
-            pass
-        try:
-            long_degrees = int(long_degrees)
-        except ValueError:
-            pass
-        try:
-            long_minutes = int(long_minutes)
-        except ValueError:
-            pass
-        try:
-            lat_seconds = float(lat_seconds)
-        except ValueError:
-            pass
-        try:
-            long_seconds = float(long_seconds)
-        except ValueError:
-            pass
-        try:
-            altitude = float(unquote(altitude))
-        except ValueError:
-            pass
-        try:
-            size = float(unquote(size))
-        except ValueError:
-            pass
-        try:
-            precision_horz = float(unquote(precision_horz))
-        except ValueError:
-            pass
-        try:
-            precision_vert = float(unquote(precision_vert))
-        except ValueError:
-            pass
-        lat_direction = unquote(lat_direction)
-        long_direction = unquote(long_direction)
-        return {
-            'lat_degrees': lat_degrees,
-            'lat_minutes': lat_minutes,
-            'lat_seconds': lat_seconds,
-            'lat_direction': lat_direction,
-            'long_degrees': long_degrees,
-            'long_minutes': long_minutes,
-            'long_seconds': long_seconds,
-            'long_direction': long_direction,
-            'altitude': altitude,
-            'size': size,
-            'precision_horz': precision_horz,
-            'precision_vert': precision_vert,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -307,109 +214,31 @@ class LocValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def lat_degrees(self):
-        return self['lat_degrees']
 
-    @lat_degrees.setter
-    def lat_degrees(self, value):
-        self['lat_degrees'] = value
 
-    @property
-    def lat_minutes(self):
-        return self['lat_minutes']
 
-    @lat_minutes.setter
-    def lat_minutes(self, value):
-        self['lat_minutes'] = value
 
-    @property
-    def lat_seconds(self):
-        return self['lat_seconds']
 
-    @lat_seconds.setter
-    def lat_seconds(self, value):
-        self['lat_seconds'] = value
 
-    @property
-    def lat_direction(self):
-        return self['lat_direction']
 
-    @lat_direction.setter
-    def lat_direction(self, value):
-        self['lat_direction'] = value
 
-    @property
-    def long_degrees(self):
-        return self['long_degrees']
 
-    @long_degrees.setter
-    def long_degrees(self, value):
-        self['long_degrees'] = value
 
-    @property
-    def long_minutes(self):
-        return self['long_minutes']
 
-    @long_minutes.setter
-    def long_minutes(self, value):
-        self['long_minutes'] = value
 
-    @property
-    def long_seconds(self):
-        return self['long_seconds']
 
-    @long_seconds.setter
-    def long_seconds(self, value):
-        self['long_seconds'] = value
 
-    @property
-    def long_direction(self):
-        return self['long_direction']
 
-    @long_direction.setter
-    def long_direction(self, value):
-        self['long_direction'] = value
 
-    @property
-    def altitude(self):
-        return self['altitude']
 
-    @altitude.setter
-    def altitude(self, value):
-        self['altitude'] = value
 
-    @property
-    def size(self):
-        return self['size']
 
-    @size.setter
-    def size(self, value):
-        self['size'] = value
 
-    @property
-    def precision_horz(self):
-        return self['precision_horz']
 
-    @precision_horz.setter
-    def precision_horz(self, value):
-        self['precision_horz'] = value
 
-    @property
-    def precision_vert(self):
-        return self['precision_vert']
 
-    @precision_vert.setter
-    def precision_vert(self, value):
-        self['precision_vert'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return f'{self.lat_degrees} {self.lat_minutes} {self.lat_seconds} {self.lat_direction} {self.long_degrees} {self.long_minutes} {self.long_seconds} {self.long_direction} {self.altitude}m {self.size}m {self.precision_horz}m {self.precision_vert}m'
 
     def template(self, params):
         return self
@@ -432,21 +261,6 @@ class LocValue(EqualityTupleMixin, dict):
             )
         )
 
-    def _equality_tuple(self):
-        return (
-            self.lat_degrees,
-            self.lat_minutes,
-            self.lat_seconds,
-            self.lat_direction,
-            self.long_degrees,
-            self.long_minutes,
-            self.long_seconds,
-            self.long_direction,
-            self.altitude,
-            self.size,
-            self.precision_horz,
-            self.precision_vert,
-        )
 
     def __repr__(self):
         return (

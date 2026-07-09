@@ -1,7 +1,4 @@
 #!/usr/bin/env python
-'''
-Octo-DNS Comparator
-'''
 
 import sys
 from pprint import pprint
@@ -44,14 +41,12 @@ def main():
     manager = Manager(args.config_file)
     changes = manager.compare(args.a, args.b, args.zone)
 
-    # Filter changes list based on ignore-prefix argument if present
     if args.ignore_prefix:
         pattern = args.ignore_prefix
         changes = [c for c in changes if not c.record.fqdn.startswith(pattern)]
 
     pprint(changes)
 
-    # Exit with non-zero exit code if changes exist
     if len(changes):
         sys.exit(1)
 

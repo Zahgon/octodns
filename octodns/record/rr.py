@@ -1,6 +1,3 @@
-#
-#
-#
 
 from .exception import RecordException
 
@@ -11,11 +8,6 @@ class RrParseError(RecordException):
 
 
 class Rr(object):
-    '''
-    Simple object intended to be used with Record.from_rrs to allow providers
-    that work with RFC formatted rdata to share centralized parsing/encoding
-    code
-    '''
 
     def __init__(self, name, _type, ttl, rdata):
         self.name = name

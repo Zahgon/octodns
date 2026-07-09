@@ -1,6 +1,3 @@
-#
-#
-#
 
 from ..equality import EqualityTupleMixin
 from .base import Record, ValuesMixin, unquote
@@ -9,11 +6,6 @@ from .validator import ValidationReason, ValueValidator
 
 
 class UrlfwdValueValidator(ValueValidator):
-    '''
-    Validates URLFWD rdata: ``code`` is a valid HTTP redirect code,
-    ``masking`` and ``query`` are in the recognized enum sets, and
-    ``path`` and ``target`` are present.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -109,37 +101,7 @@ class UrlfwdValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(self, value):
-        try:
-            path, target, code, masking, query = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            code = int(code)
-        except ValueError:
-            pass
-        try:
-            masking = int(masking)
-        except ValueError:
-            pass
-        try:
-            query = int(query)
-        except ValueError:
-            pass
-        path = unquote(path)
-        target = unquote(target)
-        return {
-            'path': path,
-            'target': target,
-            'code': code,
-            'masking': masking,
-            'query': query,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -152,49 +114,16 @@ class UrlfwdValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def path(self):
-        return self['path']
 
-    @path.setter
-    def path(self, value):
-        self['path'] = value
 
-    @property
-    def target(self):
-        return self['target']
 
-    @target.setter
-    def target(self, value):
-        self['target'] = value
 
-    @property
-    def code(self):
-        return self['code']
 
-    @code.setter
-    def code(self, value):
-        self['code'] = value
 
-    @property
-    def masking(self):
-        return self['masking']
 
-    @masking.setter
-    def masking(self, value):
-        self['masking'] = value
 
-    @property
-    def query(self):
-        return self['query']
 
-    @query.setter
-    def query(self, value):
-        self['query'] = value
 
-    @property
-    def rdata_text(self):
-        return f'"{self.path}" "{self.target}" {self.code} {self.masking} {self.query}'
 
     def template(self, params):
         if '{' not in self.path and '{' not in self.target:
@@ -204,8 +133,6 @@ class UrlfwdValue(EqualityTupleMixin, dict):
         new.target = new.target.format(**params)
         return new
 
-    def _equality_tuple(self):
-        return (self.path, self.target, self.code, self.masking, self.query)
 
     def __hash__(self):
         return hash(

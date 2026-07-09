@@ -1,6 +1,3 @@
-#
-#
-#
 
 from ..deprecation import deprecated
 from ..source.base import BaseSource
@@ -10,63 +7,6 @@ from .plan import Plan
 
 
 class BaseProvider(BaseSource):
-    '''
-    Base class for all octoDNS providers.
-
-    Providers extend :class:`octodns.source.base.BaseSource` to add the ability
-    to apply DNS changes to a target system. While sources only need to
-    implement ``populate()`` to read DNS data, providers also implement
-    ``plan()`` and ``apply()`` to manage the complete sync workflow.
-
-    The provider workflow:
-
-    1. **Populate**: Load current state from the provider via ``populate()``
-    2. **Process**: Modify zones through ``_process_desired_zone()`` and
-       ``_process_existing_zone()`` to handle provider-specific limitations
-    3. **Plan**: Compute changes between desired and existing state via ``plan()``
-    4. **Apply**: Submit approved changes to the provider via ``apply()``
-
-    Subclasses must implement:
-
-    - **_apply(plan)**: Actually submit changes to the provider's API/backend
-
-    Subclasses should override as needed:
-
-    - **_process_desired_zone(desired)**: Modify desired state before planning
-    - **_process_existing_zone(existing, desired)**: Modify existing state before planning
-    - **_include_change(change)**: Filter out false positive changes
-    - **_extra_changes(existing, desired, changes)**: Add provider-specific changes
-    - **_plan_meta(existing, desired, changes)**: Add metadata to the plan
-
-    Example provider configuration::
-
-      providers:
-        route53:
-          class: octodns_route53.Route53Provider
-          access_key_id: env/AWS_ACCESS_KEY_ID
-          secret_access_key: env/AWS_SECRET_ACCESS_KEY
-
-    Environment variables support default values that are used when the
-    variable is not set::
-
-      providers:
-        example:
-          class: whatever.ExampleProvider
-          region: env/AWS_REGION/us-east-1
-
-      zones:
-        example.com.:
-          sources:
-            - config
-          targets:
-            - route53
-
-    See Also:
-        - :class:`octodns.source.base.BaseSource`
-        - :class:`octodns.provider.plan.Plan`
-        - :class:`octodns.provider.yaml.YamlProvider`
-        - :doc:`/zone_lifecycle`
-    '''
 
     def __init__(
         self,
@@ -157,7 +97,6 @@ class BaseProvider(BaseSource):
             elif getattr(record, 'dynamic', False):
                 if self.SUPPORTS_DYNAMIC:
                     if not self.SUPPORTS_POOL_VALUE_STATUS:
-                        # drop unsupported status flag
                         unsupported_pools = []
                         for _id, pool in record.dynamic.pools.items():
                             for value in pool.data['values']:
@@ -197,7 +136,6 @@ class BaseProvider(BaseSource):
                             record = record.copy()
                             rules = record.dynamic.rules
 
-                            # drop subnet rules in reverse order so indices don't shift during rule deletion
                             for i in sorted(subnet_rules, reverse=True):
                                 rule = rules[i].data
                                 if rule.get('geos'):
@@ -205,7 +143,6 @@ class BaseProvider(BaseSource):
                                 else:
                                     del rules[i]
 
-                            # drop any pools rendered unused
                             pools = record.dynamic.pools
                             pools_seen = set()
                             for rule in record.dynamic.rules:
@@ -235,7 +172,6 @@ class BaseProvider(BaseSource):
                 and len(record.values) > 1
                 and not self.SUPPORTS_MULTIVALUE_PTR
             ):
-                # replace with a single-value copy
                 msg = f'multi-value PTR records not supported for {record.fqdn}'
                 fallback = f'falling back to single value, {record.value}'
                 self.supports_warn_or_except(msg, fallback)
@@ -252,7 +188,6 @@ class BaseProvider(BaseSource):
                 )
         else:
             if record:
-                # we can't manage root NS records, get rid of it
                 msg = f'root NS record not supported for {record.fqdn}'
                 fallback = 'ignoring it'
                 if self.strict_supports:
@@ -436,15 +371,10 @@ class BaseProvider(BaseSource):
         )
         exists = self.populate(existing, target=True, lenient=True)
         if exists is None:
-            # If your code gets this warning see Source.populate for more
-            # information
             self.log.warning(
                 'Provider %s used in target mode did not return exists', self.id
             )
 
-        # Make a (shallow) copy of the desired state so that everything from
-        # now on (in this target) can modify it as they see fit without
-        # worrying about impacting other targets.
         desired = desired.copy()
 
         desired = self._process_desired_zone(desired)
@@ -483,17 +413,14 @@ class BaseProvider(BaseSource):
                     desired, existing, self
                 )
 
-        # compute the changes at the zone/record level
         changes = existing.changes(desired, self)
 
-        # allow the provider to filter out false positives
         before = len(changes)
         changes = [c for c in changes if self._include_change(c)]
         after = len(changes)
         if before != after:
             self.log.info('plan:   filtered out %s changes', before - after)
 
-        # allow the provider to add extra changes it needs
         extra = self._extra_changes(
             existing=existing, desired=desired, changes=changes
         )

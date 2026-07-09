@@ -1,7 +1,3 @@
-#
-# This file describes the SVCB records as defined in RFC 9460
-# It also supports the 'ech' SvcParam as defined in draft-ietf-tls-svcb-ech-02
-#
 
 from base64 import b64decode
 from binascii import Error as binascii_error
@@ -18,106 +14,20 @@ from .validator import ValidationReason, ValueValidator
 SUPPORTED_PARAMS = {}
 
 
-def validate_svcparam_port(svcparamvalue, validator_id=None):
-    reasons = []
-    try:
-        port = int(svcparamvalue)
-        if 0 < port > 65535:
-            reasons.append(
-                ValidationReason(
-                    f'port {port} is not a valid number',
-                    validator_id=validator_id,
-                )
-            )
-    except ValueError:
-        reasons.append(
-            ValidationReason('port is not a number', validator_id=validator_id)
-        )
-    return reasons
 
 
-def validate_list(svcparamkey, svcparamvalue, validator_id=None):
-    if not isinstance(svcparamvalue, list):
-        return [
-            ValidationReason(
-                f'{svcparamkey} is not a list', validator_id=validator_id
-            )
-        ]
-    return list()
 
 
-def validate_svcparam_alpn(svcparamvalue, validator_id=None):
-    reasons = validate_list('alpn', svcparamvalue, validator_id=validator_id)
-    if len(reasons) != 0:
-        return reasons
-    return chunked_value_validator.validate(
-        _ChunkedValue, svcparamvalue, 'SVCB'
-    )
 
 
-def validate_svcparam_iphint(ip_version, svcparamvalue, validator_id=None):
-    reasons = validate_list(
-        f'ipv{ip_version}hint', svcparamvalue, validator_id=validator_id
-    )
-    if len(reasons) != 0:
-        return reasons
-    for address in svcparamvalue:
-        try:
-            if ip_version == 4:
-                IPv4Address(address)
-            if ip_version == 6:
-                IPv6Address(address)
-        except AddressValueError:
-            reasons.append(
-                ValidationReason(
-                    f'ipv{ip_version}hint "{address}" is not a valid IPv{ip_version} address',
-                    validator_id=validator_id,
-                )
-            )
-    return reasons
 
 
-def validate_svcparam_ipv4hint(svcparamvalue, validator_id=None):
-    return validate_svcparam_iphint(4, svcparamvalue, validator_id=validator_id)
 
 
-def validate_svcparam_ipv6hint(svcparamvalue, validator_id=None):
-    return validate_svcparam_iphint(6, svcparamvalue, validator_id=validator_id)
 
 
-def validate_svcparam_mandatory(svcparamvalue, validator_id=None):
-    reasons = validate_list(
-        'mandatory', svcparamvalue, validator_id=validator_id
-    )
-    if len(reasons) != 0:
-        return reasons
-    for mandatory in svcparamvalue:
-        if (
-            mandatory not in SUPPORTED_PARAMS.keys()
-            and not mandatory.startswith('key')
-        ):
-            reasons.append(
-                ValidationReason(
-                    f'unsupported SvcParam "{mandatory}" in mandatory',
-                    validator_id=validator_id,
-                )
-            )
-        if mandatory.startswith('key'):
-            reasons += validate_svckey_number(
-                mandatory, validator_id=validator_id
-            )
-    return reasons
 
 
-def validate_svcparam_ech(svcparamvalue, validator_id=None):
-    try:
-        b64decode(svcparamvalue, validate=True)
-    except binascii_error:
-        return [
-            ValidationReason(
-                'ech SvcParam is invalid Base64', validator_id=validator_id
-            )
-        ]
 
 
 def validate_svckey_number(paramkey, validator_id=None):
@@ -140,19 +50,10 @@ def validate_svckey_number(paramkey, validator_id=None):
     return []
 
 
-def parse_rdata_text_svcparamvalue_list(svcparamvalue):
-    if svcparamvalue.startswith('"'):
-        svcparamvalue = svcparamvalue[1:-1]
-    return svcparamvalue.split(',')
 
 
-def svcparamkeysort(svcparamkey):
-    if svcparamkey.startswith('key'):
-        return int(svcparamkey[3:])
-    return SUPPORTED_PARAMS[svcparamkey]['key_num']
 
 
-# cc https://datatracker.ietf.org/doc/html/rfc9460#keys
 SUPPORTED_PARAMS = {
     'no-default-alpn': {'key_num': 2, 'has_arg': False},
     'alpn': {
@@ -181,13 +82,6 @@ SUPPORTED_PARAMS = {
 
 
 class SvcbValueValidator(ValueValidator):
-    '''
-    Validates SVCB/HTTPS rdata per RFC 9460: ``svcpriority`` in
-    [0, 65535], ``targetname`` is a valid FQDN, and each SvcParam is
-    either a recognized key (validated by its per-key helper) or a
-    properly-formed ``keyNNN`` number. Also rejects SvcParams on
-    AliasMode (``svcpriority`` == 0) records.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -234,7 +128,6 @@ class SvcbValueValidator(ValueValidator):
                         )
                     )
                 for svcparamkey, svcparamvalue in svcparams.items():
-                    # XXX: Should we test for keys existing when set in 'mandatory'?
                     if svcparamkey.startswith('key'):
                         reasons += validate_svckey_number(
                             svcparamkey, validator_id=self.id
@@ -286,44 +179,7 @@ class _SvcbValueBase(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        try:
-            svcpriority, targetname, *svcparams = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            svcpriority = int(svcpriority)
-        except ValueError:
-            pass
-        targetname = unquote(targetname)
-        params = dict()
-        for svcparam in svcparams:
-            paramkey, *paramvalue = svcparam.split('=')
-            if paramkey in params.keys():
-                raise RrParseError(f'{paramkey} is specified twice')
-            if len(paramvalue) != 0:
-                parse_rdata_text = SUPPORTED_PARAMS.get(paramkey, {}).get(
-                    'parse_rdata_text', None
-                )
-                if parse_rdata_text is None:
-                    v = paramvalue[0]
-                    if v.startswith('"'):
-                        v = v[1:-1]
-                    params[paramkey] = v
-                else:
-                    params[paramkey] = parse_rdata_text(paramvalue[0])
-            else:
-                params[paramkey] = None
-        return {
-            'svcpriority': svcpriority,
-            'targetname': targetname,
-            'svcparams': params,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -334,82 +190,29 @@ class _SvcbValueBase(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def svcpriority(self):
-        return self['svcpriority']
 
-    @svcpriority.setter
-    def svcpriority(self, value):
-        self['svcpriority'] = value
 
-    @property
-    def targetname(self):
-        return self['targetname']
 
-    @targetname.setter
-    def targetname(self, value):
-        self['targetname'] = value
 
-    @property
-    def svcparams(self):
-        return self['svcparams']
 
-    @svcparams.setter
-    def svcparams(self, value):
-        self['svcparams'] = value
 
-    @property
-    def rdata_text(self):
-        params = ''
-        sorted_svcparamkeys = sorted(self.svcparams, key=svcparamkeysort)
-        for svcparamkey in sorted_svcparamkeys:
-            params += f' {svcparamkey}'
-            svcparamvalue = self.svcparams.get(svcparamkey, None)
-            if svcparamvalue is not None:
-                if isinstance(svcparamvalue, list):
-                    params += f'={",".join(svcparamvalue)}'
-                else:
-                    params += f'={svcparamvalue}'
-        return f'{self.svcpriority} {self.targetname}{params}'
 
     def template(self, params):
         if '{' not in self.targetname:
             return self
         new = self.__class__(self)
         new.targetname = new.targetname.format(**params)
-        # TODO: what, if any of the svcparams should be templated
         return new
 
     def __hash__(self):
         return hash(self.__repr__())
 
-    def _equality_tuple(self):
-        params = set()
-        for svcparamkey, svcparamvalue in self.svcparams.items():
-            if svcparamvalue is not None:
-                if isinstance(svcparamvalue, list):
-                    params.add(f'{svcparamkey}={",".join(svcparamvalue)}')
-                else:
-                    params.add(f'{svcparamkey}={svcparamvalue}')
-            else:
-                params.add(f'{svcparamkey}')
-        return (self.svcpriority, self.targetname, params)
 
     def __repr__(self):
         return f"'{self.rdata_text}'"
 
 
 class SvcbValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that the SVCB/HTTPS ``targetname`` field ends with a trailing
-    ``.`` (fully-qualified name).
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []

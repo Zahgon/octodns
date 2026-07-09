@@ -1,6 +1,3 @@
-#
-#
-#
 
 from ..equality import EqualityTupleMixin
 from .base import Record, ValuesMixin, unquote
@@ -10,11 +7,6 @@ from .validator import ValidationReason, ValueValidator
 
 
 class NaptrValueValidator(ValueValidator):
-    '''
-    Validates NAPTR rdata: ``order`` and ``preference`` are
-    integer-parsable, ``flags`` is one of the RFC 3403 values, and
-    ``service``, ``regexp``, and ``replacement`` are all present.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -59,7 +51,6 @@ class NaptrValueValidator(ValueValidator):
                     ValidationReason('missing flags', validator_id=self.id)
                 )
 
-            # TODO: validate these... they're non-trivial
             for k in ('service', 'regexp', 'replacement'):
                 if k not in value:
                     reasons.append(
@@ -70,21 +61,6 @@ class NaptrValueValidator(ValueValidator):
 
 
 class NaptrValueRfcValidator(ValueValidator):
-    '''
-    Strict NAPTR rdata validator per RFC 3403 §4.1.
-
-    - ``order`` and ``preference`` must be integers in [0, 65535] (uint16).
-    - ``flags`` must be one of ``S``, ``A``, ``U``, ``P`` (case-insensitive)
-      or empty.
-    - ``replacement`` must be a fully-qualified domain name (ending with
-      ``"."``) or ``"."`` for the null replacement.
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     _valid_flags = frozenset('SAUP')
 
@@ -147,17 +123,6 @@ class NaptrValueRfcValidator(ValueValidator):
 
 
 class NaptrValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that the NAPTR ``replacement`` field ends with a trailing
-    ``.`` (fully-qualified name) when non-empty and not the null
-    replacement ``"."``.
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -207,35 +172,7 @@ class NaptrValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        try:
-            order, preference, flags, service, regexp, replacement = (
-                value.split(' ')
-            )
-        except ValueError:
-            raise RrParseError()
-        try:
-            order = int(order)
-            preference = int(preference)
-        except ValueError:
-            pass
-        flags = unquote(flags)
-        service = unquote(service)
-        regexp = unquote(regexp)
-        replacement = unquote(replacement)
-        return {
-            'order': order,
-            'preference': preference,
-            'flags': flags,
-            'service': service,
-            'regexp': regexp,
-            'replacement': replacement,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -249,65 +186,19 @@ class NaptrValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def order(self):
-        return self['order']
 
-    @order.setter
-    def order(self, value):
-        self['order'] = value
 
-    @property
-    def preference(self):
-        return self['preference']
 
-    @preference.setter
-    def preference(self, value):
-        self['preference'] = value
 
-    @property
-    def flags(self):
-        return self['flags']
 
-    @flags.setter
-    def flags(self, value):
-        self['flags'] = value
 
-    @property
-    def service(self):
-        return self['service']
 
-    @service.setter
-    def service(self, value):
-        self['service'] = value
 
-    @property
-    def regexp(self):
-        return self['regexp']
 
-    @regexp.setter
-    def regexp(self, value):
-        self['regexp'] = value
 
-    @property
-    def replacement(self):
-        return self['replacement']
 
-    @replacement.setter
-    def replacement(self, value):
-        self['replacement'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        # RFC 3403 requires flags, service, and regexp to be quoted character-strings
-        flags = self.flags or ''
-        service = self.service or ''
-        regexp = self.regexp or ''
-        return f'{self.order} {self.preference} "{flags}" "{service}" "{regexp}" {self.replacement}'
 
     def template(self, params):
         if (
@@ -325,15 +216,6 @@ class NaptrValue(EqualityTupleMixin, dict):
     def __hash__(self):
         return hash(self.__repr__())
 
-    def _equality_tuple(self):
-        return (
-            self.order,
-            self.preference,
-            self.flags,
-            self.service,
-            self.regexp,
-            self.replacement,
-        )
 
     def __repr__(self):
         flags = self.flags if self.flags is not None else ''

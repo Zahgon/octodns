@@ -1,16 +1,9 @@
-#
-#
-#
 
 from .base import Zone
 from .validator import ValidationReason, ZoneValidator
 
 
 class CnameCoexistenceValidator(ZoneValidator):
-    '''
-    Verify that CNAME records do not coexist with other records at the same
-    node, and ALIAS records do not coexist with A or AAAA records.
-    '''
 
     def validate(self, zone):
         reasons = []
@@ -18,7 +11,6 @@ class CnameCoexistenceValidator(ZoneValidator):
             if len(node) > 1:
                 types = [r._type for r in node]
                 if 'CNAME' in types:
-                    # All records at this node have the same FQDN
                     record = next(r for r in node if r._type == 'CNAME')
                     reasons.append(
                         ValidationReason(
@@ -41,13 +33,6 @@ class CnameCoexistenceValidator(ZoneValidator):
 
 
 class NoCnameLoopZoneValidator(ZoneValidator):
-    '''
-    Checks for circular CNAME or ALIAS chains within the zone. Circular
-    references prevent DNS resolution from ever completing and are prohibited
-    by DNS standards.
-
-    Reference: https://datatracker.ietf.org/doc/html/rfc1034#section-3.6.2
-    '''
 
     def validate(self, zone):
         reasons = []
@@ -92,11 +77,6 @@ class NoCnameLoopZoneValidator(ZoneValidator):
 
 
 class CnameTargetResolvableInZoneZoneValidator(ZoneValidator):
-    '''
-    Checks that ``CNAME`` and ``ALIAS`` records pointing to targets within the
-    same zone have a corresponding record at that target. This helps detect
-    "dangling" references that can occur after refactors or deletions.
-    '''
 
     def validate(self, zone):
         reasons = []
@@ -117,10 +97,6 @@ class CnameTargetResolvableInZoneZoneValidator(ZoneValidator):
 
 
 class RootCnameZoneValidator(ZoneValidator):
-    '''
-    Checks that a CNAME record is not present at the zone apex (root).
-    RFC 1912 forbids CNAME records at the root.
-    '''
 
     def validate(self, zone):
         reasons = []
@@ -137,9 +113,6 @@ class RootCnameZoneValidator(ZoneValidator):
 
 
 class CnameTargetNotCnameZoneValidator(ZoneValidator):
-    '''
-    Checks that CNAME records do not point to other CNAME records within the same zone.
-    '''
 
     def validate(self, zone):
         reasons = []

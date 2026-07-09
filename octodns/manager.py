@@ -1,6 +1,3 @@
-#
-#
-#
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -49,9 +46,6 @@ class _AggregateTarget(object):
 
     def __getattr__(self, name):
         if name.startswith('SUPPORTS_'):
-            # special case to handle any current or future SUPPORTS_* by
-            # returning whether all providers support the requested
-            # functionality.
             for target in self.targets:
                 if not getattr(target, name):
                     return False
@@ -71,13 +65,6 @@ class MakeThreadFuture(object):
 
 
 class MainThreadExecutor(object):
-    '''
-    Dummy executor that runs things on the main thread during the invocation
-    of submit, but still returns a future object with the result. This allows
-    code to be written to handle async, even in the case where we don't want to
-    use multiple threads/workers and would prefer that things flow as if
-    traditionally written.
-    '''
 
     def submit(self, func, *args, **kwargs):
         return MakeThreadFuture(func, args, kwargs)
@@ -91,10 +78,6 @@ class Manager(object):
     log = getLogger('Manager')
     plan_log = getLogger('Plan')
 
-    @classmethod
-    def _plan_keyer(cls, p):
-        plan = p[1]
-        return len(plan.changes[0].record.zone.name) if plan.changes else 0
 
     def __init__(
         self,
@@ -111,7 +94,6 @@ class Manager(object):
 
         self._configured_sub_zones = None
 
-        # Read our config file
         with open(config_file, 'r') as fh:
             self.config = safe_load(fh, enforce_order=False)
 
@@ -127,8 +109,6 @@ class Manager(object):
             manager_config, enable_checksum
         )
 
-        # add our hard-coded environ handler first so that other secret
-        # providers can pull in env variables w/it
         self.secret_handlers = {'env': EnvironSecrets('env')}
         secret_handlers_config = self.config.get('secret_handlers') or {}
         self.secret_handlers.update(
@@ -190,427 +170,20 @@ class Manager(object):
         }
         self.plan_outputs = self._config_plan_outputs(plan_outputs_config)
 
-    def _config_zones(self, zones):
-        # record the set of configured zones we have as they are
-        configured_zones = set([z.lower() for z in zones.keys()])
-        # walk the configured zones
-        for name in configured_zones:
-            if 'xn--' not in name:
-                continue
-            # this is an IDNA format zone name
-            decoded = idna_decode(name)
-            # do we also have a config for its utf-8
-            if decoded in configured_zones:
-                raise ManagerException(
-                    f'"{decoded}" configured both in utf-8 and idna "{name}"'
-                )
 
-        # convert the zones portion of things into an IdnaDict
-        return IdnaDict(zones)
 
-    def _config_executor(self, manager_config, max_workers=None):
-        max_workers = (
-            manager_config.get('max_workers') or 1
-            if max_workers is None
-            else max_workers
-        )
-        self.log.info('_config_executor: max_workers=%d', max_workers)
-        if max_workers > 1:
-            return ThreadPoolExecutor(max_workers=max_workers)
-        return MainThreadExecutor()
 
-    def _config_include_meta(self, manager_config, include_meta=False):
-        include_meta = include_meta or manager_config.get('include_meta', False)
-        self.log.info('_config_include_meta: include_meta=%s', include_meta)
-        return include_meta
 
-    def _config_enable_checksum(self, manager_config, enable_checksum=False):
-        enable_checksum = enable_checksum or manager_config.get(
-            'enable_checksum', False
-        )
-        self.log.info(
-            '_config_enable_checksum: enable_checksum=%s', enable_checksum
-        )
-        return enable_checksum
 
-    def _config_auto_arpa(self, manager_config, auto_arpa=False):
-        auto_arpa = auto_arpa or manager_config.get('auto_arpa', False)
-        self.log.info('_config_auto_arpa: auto_arpa=%s', auto_arpa)
-        return auto_arpa
 
-    def _config_secret_handlers(self, secret_handlers_config):
-        self.log.debug('_config_secret_handlers: configuring secret_handlers')
-        secret_handlers = {}
-        for sh_name, sh_config in secret_handlers_config.items():
-            # Get our class and remove it from the secret handler config
-            try:
-                _class = sh_config.pop('class')
-            except KeyError:
-                self.log.exception('Invalid secret handler class')
-                raise ManagerException(
-                    f'Secret Handler {sh_name} is missing class, {sh_config.context}'
-                )
-            _class, module, version = self._get_named_class(
-                'secret handler', _class, sh_config.context
-            )
-            kwargs = self._build_kwargs(sh_config)
-            try:
-                secret_handlers[sh_name] = _class(sh_name, **kwargs)
-                self.log.info(
-                    '__init__: secret_handler=%s (%s %s)',
-                    sh_name,
-                    module,
-                    version,
-                )
-            except TypeError:
-                self.log.exception('Invalid secret handler config')
-                raise ManagerException(
-                    f'Incorrect secret handler config for {sh_name}, {sh_config.context}'
-                )
 
-        return secret_handlers
 
-    def _config_providers(self, providers_config):
-        self.log.debug('_config_providers: configuring providers')
-        providers = {}
-        for provider_name, provider_config in providers_config.items():
-            # Get our class and remove it from the provider_config
-            try:
-                _class = provider_config.pop('class')
-            except KeyError:
-                self.log.exception('Invalid provider class')
-                raise ManagerException(
-                    f'Provider {provider_name} is missing class, {provider_config.context}'
-                )
-            _class, module, version = self._get_named_class(
-                'provider', _class, provider_config.context
-            )
-            kwargs = self._build_kwargs(provider_config)
-            try:
-                providers[provider_name] = _class(provider_name, **kwargs)
-                self.log.info(
-                    '__init__: provider=%s (%s %s)',
-                    provider_name,
-                    module,
-                    version,
-                )
-            except TypeError:
-                self.log.exception('Invalid provider config')
-                raise ManagerException(
-                    f'Incorrect provider config for {provider_name}, {provider_config.context}'
-                )
 
-        return providers
 
-    def _config_processors(self, processors_config):
-        processors = {}
-        for processor_name, processor_config in processors_config.items():
-            try:
-                _class = processor_config.pop('class')
-            except KeyError:
-                self.log.exception('Invalid processor class')
-                raise ManagerException(
-                    f'Processor {processor_name} is missing class, {processor_config.context}'
-                )
-            _class, module, version = self._get_named_class(
-                'processor', _class, processor_config.context
-            )
-            kwargs = self._build_kwargs(processor_config)
-            try:
-                processors[processor_name] = _class(processor_name, **kwargs)
-                self.log.info(
-                    '__init__: processor=%s (%s %s)',
-                    processor_name,
-                    module,
-                    version,
-                )
-            except TypeError:
-                self.log.exception('Invalid processor config')
-                raise ManagerException(
-                    f'Incorrect processor config for {processor_name}, {processor_config.context}'
-                )
-        return processors
 
-    def _config_validators(self, validators_config):
-        # Parses the top-level `validators:` config section, instantiates each
-        # validator, and registers it into the available registry via
-        # Record.register_validator. _configure_validators then decides which
-        # to activate based on manager.enabled and manager.validators.
-        for validator_name, validator_config in validators_config.items():
-            context = getattr(validator_config, 'context', '')
-            try:
-                _class = validator_config.pop('class')
-            except KeyError:
-                self.log.exception('Invalid validator class')
-                raise ManagerException(
-                    f'Validator {validator_name} is missing class, {context}'
-                )
-            _class, module, version = self._get_named_class(
-                'validator', _class, context
-            )
-            types = validator_config.pop('types', None)
-            if isinstance(types, str):
-                types = [types]
-            kwargs = self._build_kwargs(validator_config)
-            try:
-                instance = _class(validator_name, **kwargs)
-            except TypeError:
-                self.log.exception('Invalid validator config')
-                raise ManagerException(
-                    f'Incorrect validator config for {validator_name}, {context}'
-                )
-            if isinstance(instance, (RecordValidator, ValueValidator)):
-                # replace=True: a config validator with the same id as a
-                # built-in overrides it rather than colliding.
-                Record.register_validator(instance, types=types, replace=True)
-            elif isinstance(instance, ZoneValidator):
-                Zone.register_zone_validator(instance, replace=True)
-            else:
-                raise ManagerException(
-                    f'Validator {validator_name} ({_class.__name__}) must extend RecordValidator, ValueValidator, or ZoneValidator'
-                )
-            self.log.info(
-                '__init__: validator=%s (%s %s)',
-                validator_name,
-                module,
-                version,
-            )
 
-    def _configure_validators(self, manager_config):
-        validators_config = manager_config.get('validators') or {}
 
-        enabled = validators_config.get('enabled', ('legacy',))
-        if isinstance(enabled, str):
-            raise ManagerException(
-                f'manager.validators.enabled must be a list of set names, not a string; use [{enabled!r}] to enable a single set'
-            )
-        self.log.info('_configure_validators: enabling sets %s', list(enabled))
-        Record.enable_validators(enabled)
-        Zone.enable_zone_validators(enabled)
 
-        # manager.validators.record.validators is canonical;
-        # manager.validators.validators is the deprecated fallback.
-        record_config = validators_config.get('record') or {}
-        has_new = 'validators' in record_config
-        has_old = 'validators' in validators_config
-        if has_new and has_old:
-            raise ManagerException(
-                'manager.validators.record.validators and manager.validators.validators cannot both be set; remove manager.validators.validators (deprecated)'
-            )
-        if has_old:
-            deprecated(
-                'manager.validators.validators is deprecated, use manager.validators.record.validators instead. Will be removed in 2.0',
-                stacklevel=4,
-            )
-        add_config = record_config.get(
-            'validators', validators_config.get('validators') or {}
-        )
-        add_key = (
-            'validators.record.validators'
-            if has_new
-            else 'validators.validators'
-        )
-        for record_type, names in add_config.items():
-            types = None if record_type == '*' else [record_type]
-            for name in names:
-                try:
-                    Record.enable_validator(name, types=types)
-                except RecordException:
-                    raise ManagerException(
-                        f'Unknown validator "{name}" in manager.{add_key}["{record_type}"]'
-                    )
-                self.log.info(
-                    '_configure_validators: enabled validator "%s" for "%s"',
-                    name,
-                    record_type,
-                )
-
-        # manager.validators.record.disable_validators is canonical;
-        # manager.validators.disable_validators is the deprecated fallback.
-        has_new_dis = 'disable_validators' in record_config
-        has_old_dis = 'disable_validators' in validators_config
-        if has_new_dis and has_old_dis:
-            raise ManagerException(
-                'manager.validators.record.disable_validators and '
-                'manager.validators.disable_validators cannot both be set; '
-                'remove manager.validators.disable_validators (deprecated)'
-            )
-        if has_old_dis:
-            deprecated(
-                'manager.validators.disable_validators is deprecated, use manager.validators.record.disable_validators instead. Will be removed in 2.0',
-                stacklevel=4,
-            )
-        disable_config = record_config.get(
-            'disable_validators',
-            validators_config.get('disable_validators') or {},
-        )
-        for record_type, ids in disable_config.items():
-            types = None if record_type == '*' else [record_type]
-            for validator_id in ids:
-                try:
-                    removed = Record.disable_validator(
-                        validator_id, types=types
-                    )
-                except RecordException as e:
-                    raise ManagerException(str(e)) from e
-                if removed == 0:
-                    self.log.warning(
-                        '_configure_validators: no validator with id "%s" registered for "%s"',
-                        validator_id,
-                        record_type,
-                    )
-                else:
-                    self.log.info(
-                        '_configure_validators: disabled validator "%s" for "%s"',
-                        validator_id,
-                        record_type,
-                    )
-
-        zone_config = validators_config.get('zone') or {}
-        for name in zone_config.get('validators') or []:
-            try:
-                Zone.enable_zone_validator(name)
-            except ZoneException:
-                raise ManagerException(
-                    f'Unknown zone validator "{name}" in manager.validators.zone.validators'
-                )
-            self.log.info(
-                '_configure_validators: enabled zone validator "%s"', name
-            )
-
-        for validator_id in zone_config.get('disable_validators') or []:
-            try:
-                removed = Zone.disable_zone_validator(validator_id)
-            except ZoneException as e:
-                raise ManagerException(str(e)) from e
-            if not removed:
-                self.log.warning(
-                    '_configure_validators: no zone validator with id "%s" active',
-                    validator_id,
-                )
-            else:
-                self.log.info(
-                    '_configure_validators: disabled zone validator "%s"',
-                    validator_id,
-                )
-
-    def _config_plan_outputs(self, plan_outputs_config):
-        plan_outputs = {}
-        for plan_output_name, plan_output_config in plan_outputs_config.items():
-            context = getattr(plan_output_config, 'context', '')
-            try:
-                _class = plan_output_config.pop('class')
-            except KeyError:
-                self.log.exception('Invalid plan_output class')
-                raise ManagerException(
-                    f'plan_output {plan_output_name} is missing class, {context}'
-                )
-            _class, module, version = self._get_named_class(
-                'plan_output', _class, context
-            )
-            kwargs = self._build_kwargs(plan_output_config)
-            try:
-                plan_outputs[plan_output_name] = _class(
-                    plan_output_name, **kwargs
-                )
-                # Don't print out version info for the default output
-                if plan_output_name != '_logger':
-                    self.log.info(
-                        '__init__: plan_output=%s (%s %s)',
-                        plan_output_name,
-                        module,
-                        version,
-                    )
-            except TypeError:
-                self.log.exception('Invalid plan_output config')
-                raise ManagerException(
-                    f'Incorrect plan_output config for {plan_output_name}, {context}'
-                )
-
-        return plan_outputs
-
-    def _try_version(self, module_name, module=None, version=None):
-        try:
-            # Always try and use the official lookup first
-            return module_version(module_name)
-        except PackageNotFoundError:
-            pass
-        # If we were passed a version that's next in line
-        if version is not None:
-            return version
-        # finally try and import the module and see if it has a __VERSION__
-        if module is None:
-            module = import_module(module_name)
-        # TODO: remove the __VERSION__ fallback eventually?
-        return getattr(
-            module, '__version__', getattr(module, '__VERSION__', None)
-        )
-
-    def _import_module(self, module_name):
-        current = module_name
-        _next = current.rsplit('.', 1)[0]
-        module = import_module(current)
-        version = self._try_version(current, module=module)
-        # If we didn't find a version in the specific module we're importing,
-        # we'll try walking up the hierarchy, as long as there is one (`.`),
-        # looking for it.
-        while version is None and current != _next:
-            current = _next
-            _next = current.rsplit('.', 1)[0]
-            version = self._try_version(current)
-        return module, version or 'n/a'
-
-    def _get_named_class(self, _type, _class, context):
-        try:
-            module_name, class_name = _class.rsplit('.', 1)
-            module, version = self._import_module(module_name)
-        except (ImportError, ValueError):
-            self.log.exception(
-                '_get_{}_class: Unable to import module %s', _class
-            )
-            raise ManagerException(
-                f'Unknown {_type} class: {_class}, {context}'
-            )
-
-        try:
-            return getattr(module, class_name), module_name, version
-        except AttributeError:
-            self.log.exception(
-                '_get_named_class: Unable to get class %s from module %s',
-                class_name,
-                module,
-            )
-            raise ManagerException(
-                f'Unknown {_type} class: {_class}, {context}'
-            )
-
-    def _build_kwargs(self, source):
-        # Build up the arguments we need to pass to the provider
-        kwargs = {}
-        for k, v in source.items():
-            if isinstance(v, dict):
-                v = self._build_kwargs(v)
-            elif isinstance(v, str):
-                if '/' in v:
-                    handler, name = v.split('/', 1)
-                    try:
-                        handler = self.secret_handlers[handler]
-                    except KeyError:
-                        # we don't have a matching handler, but don't want to
-                        # make that an error b/c config values will often
-                        # contain /. We don't want to print the values in case
-                        # they're sensitive so just provide the key, and even
-                        # that only at debug level.
-                        self.log.debug(
-                            '_build_kwargs: failed to find handler for key "%s"',
-                            k,
-                        )
-                    else:
-                        v = handler.fetch(name, source)
-
-            kwargs[k] = v
-
-        return kwargs
 
     def configured_sub_zones(self, zone_name):
         '''
@@ -628,28 +201,20 @@ class Manager(object):
 
         '''
         if self._configured_sub_zones is None:
-            # First time through we compute all the sub-zones
 
             configured_sub_zones = IdnaDict()
 
-            # Get a list of all of our zone names. Sort them from shortest to
-            # longest so that parents will always come before their subzones
             zones = sorted(
                 self.config['zones'].keys(), key=lambda z: len(z), reverse=True
             )
             zones = deque(zones)
-            # Until we're done processing zones
             while zones:
-                # Grab the one we'lre going to work on now
                 zone = zones.pop()
                 dotted = f'.{zone}'
                 trimmer = len(dotted)
                 subs = set()
-                # look at all the zone names that come after it
                 for candidate in zones:
-                    # If they end with this zone's dotted name, it's a sub
                     if candidate.endswith(dotted):
-                        # We want subs to exclude the zone portion
                         subs.add(candidate[:-trimmer])
 
                 configured_sub_zones[zone] = subs
@@ -658,133 +223,6 @@ class Manager(object):
 
         return self._configured_sub_zones.get(zone_name, set())
 
-    def _populate_and_plan(
-        self,
-        zone_name,
-        processors,
-        sources,
-        targets,
-        desired=None,
-        lenient=False,
-    ):
-        zone = self.get_zone(zone_name)
-        self.log.debug(
-            'sync:   populating, zone=%s, lenient=%s',
-            zone.decoded_name,
-            lenient,
-        )
-
-        if desired:
-            # This is an alias zone, rather than populate it we'll copy the
-            # records over from `desired`.
-            for _, records in desired._records.items():
-                for record in records:
-                    zone.add_record(record.copy(zone=zone), lenient=lenient)
-        else:
-            for source in sources:
-                try:
-                    source.populate(zone, lenient=lenient)
-                except TypeError as e:
-                    if "unexpected keyword argument 'lenient'" not in str(e):
-                        raise
-                    deprecated(
-                        f'`populate` method does not support the `lenient` param, fallback is DEPRECATED. Will be removed in 2.0. Class {source.__class__.__name__}',
-                        stacklevel=99,
-                    )
-                    self.log.warning(
-                        'provider %s does not accept lenient param',
-                        source.__class__.__name__,
-                    )
-                    source.populate(zone)
-
-        for processor in processors:
-            try:
-                zone = processor.process_source_zone(
-                    zone, sources=sources, lenient=lenient
-                )
-            except TypeError as e:
-                if "unexpected keyword argument 'lenient'" not in str(e):
-                    raise
-                deprecated(
-                    f'`process_source_zone` method does not support the `lenient` param, fallback is DEPRECATED. Will be removed in 2.0. Class {processor.__class__.__name__}',
-                    stacklevel=99,
-                )
-                self.log.warning(
-                    'processor %s does not accept lenient param',
-                    processor.__class__.__name__,
-                )
-                zone = processor.process_source_zone(zone, sources=sources)
-
-        zone.validate(lenient=lenient)
-
-        self.log.debug('sync:   planning, zone=%s', zone.decoded_name)
-        plans = []
-
-        for target in targets:
-            try:
-                plan = target.plan(zone, processors=processors, lenient=lenient)
-            except TypeError as e:
-                e_str = str(e)
-                if "keyword argument 'lenient'" in e_str:
-                    deprecated(
-                        f'`plan` method does not support the `lenient` param, fallback is DEPRECATED. Will be removed in 2.0. Class {target.__class__.__name__}',
-                        stacklevel=99,
-                    )
-                    self.log.warning(
-                        'provider.plan %s does not accept lenient param',
-                        target.__class__.__name__,
-                    )
-                    try:
-                        plan = target.plan(zone, processors=processors)
-                    except TypeError as e2:
-                        if "keyword argument 'processors'" not in str(e2):
-                            raise
-                        deprecated(
-                            f'`plan` method does not support the `processors` param, fallback is DEPRECATED. Will be removed in 2.0. Class {target.__class__.__name__}',
-                            stacklevel=99,
-                        )
-                        self.log.warning(
-                            'provider.plan %s does not accept processors param',
-                            target.__class__.__name__,
-                        )
-                        plan = target.plan(zone)
-                elif "keyword argument 'processors'" in e_str:
-                    deprecated(
-                        f'`plan` method does not support the `processors` param, fallback is DEPRECATED. Will be removed in 2.0. Class {target.__class__.__name__}',
-                        stacklevel=99,
-                    )
-                    self.log.warning(
-                        'provider.plan %s does not accept processors param',
-                        target.__class__.__name__,
-                    )
-                    plan = target.plan(zone)
-                else:
-                    raise
-
-            for processor in processors:
-                try:
-                    plan = processor.process_plan(
-                        plan, sources=sources, target=target, lenient=lenient
-                    )
-                except TypeError as e:
-                    if "unexpected keyword argument 'lenient'" not in str(e):
-                        raise
-                    deprecated(
-                        f'`process_plan` method does not support the `lenient` param, fallback is DEPRECATED. Will be removed in 2.0. Class {processor.__class__.__name__}',
-                        stacklevel=99,
-                    )
-                    self.log.warning(
-                        'processor %s does not accept lenient param',
-                        processor.__class__.__name__,
-                    )
-                    plan = processor.process_plan(
-                        plan, sources=sources, target=target
-                    )
-            if plan:
-                plans.append((target, plan))
-
-        # Return the zone as it's the desired state
-        return plans, zone
 
     def _get_sources(self, decoded_zone_name, config, eligible_sources):
         try:
@@ -802,9 +240,6 @@ class Manager(object):
         self.log.info('_get_sources:     sources=%s', sources)
 
         try:
-            # rather than using a list comprehension, we break this loop
-            # out so that the `except` block below can reference the
-            # `source`
             collected = []
             for source in sources:
                 collected.append(self.providers[source])
@@ -817,14 +252,12 @@ class Manager(object):
         return sources
 
     def _get_processors(self, decoded_zone_name, config):
-        # Build list of processor names
         processors = (
             self.global_processors
             + (config.get('processors') or [])
             + self.global_post_processors
         )
 
-        # Translate processor names to processor objects
         try:
             collected = []
             for processor in processors:
@@ -846,13 +279,10 @@ class Manager(object):
 
         source_zones = {}
 
-        # list since we'll be modifying zones in the loop
         for name, config in list(zones.items()):
             if name[0] != '*':
-                # this isn't a dynamic zone config, move along
                 continue
 
-            # it's dynamic, get a list of zone names from the configured sources
             found_sources = sources or self._get_sources(
                 name, config, eligible_sources
             )
@@ -868,24 +298,19 @@ class Manager(object):
                         raise ManagerException(
                             f'dynamic zone={name} includes a source, {source.id}, that does not support `list_zones`'
                         )
-                    # get this source's zones
                     listed_zones = set(source.list_zones())
-                    # cache them
                     source_zones[source.id] = listed_zones
                     self.log.debug(
                         '_preprocess_zones: source=%s, list_zones=%s',
                         source.id,
                         listed_zones,
                     )
-                # add this source's zones to the candidates
                 candidates |= source_zones[source.id]
 
             self.log.debug(
                 '_preprocess_zones: name=%s, candidates=%s', name, candidates
             )
 
-            # remove any zones that are already configured, either explicitly or
-            # from a previous dyanmic config
             candidates -= set(zones.keys())
 
             if glob := config.pop('glob', None):
@@ -903,7 +328,6 @@ class Manager(object):
                 )
                 candidates = set(z for z in candidates if regex.search(z))
             else:
-                # old-style wildcard that uses everything
                 self.log.debug(
                     '_preprocess_zones: name=%s, old semantics, catch all', name
                 )
@@ -915,7 +339,6 @@ class Manager(object):
             for match in candidates:
                 zones[match] = config
 
-            # remove the dynamic config element so we don't try and populate it
             del zones[name]
 
         return zones
@@ -949,9 +372,6 @@ class Manager(object):
 
         includes_arpa = any(e.endswith('arpa.') for e in zones.keys())
         if self.auto_arpa and includes_arpa:
-            # it's not safe to mess with auto_arpa when we don't have a complete
-            # picture of records, so if any filtering is happening while arpa
-            # zones are in play we need to abort
             if any(e.endswith('arpa.') for e in eligible_zones):
                 raise ManagerException(
                     'ARPA zones cannot be synced during partial runs when auto_arpa is enabled'
@@ -979,13 +399,11 @@ class Manager(object):
             if 'alias' in config:
                 source_zone = config['alias']
 
-                # Check that the source zone is defined.
                 if source_zone not in self.config['zones']:
                     msg = f'Invalid alias zone {decoded_zone_name}: source zone {idna_decode(source_zone)} does not exist'
                     self.log.error(msg)
                     raise ManagerException(msg)
 
-                # Check that the source zone is not an alias zone itself.
                 if 'alias' in self.config['zones'][source_zone]:
                     msg = f'Invalid alias zone {decoded_zone_name}: source zone {idna_decode(source_zone)} is an alias zone'
                     self.log.error(msg)
@@ -1018,9 +436,6 @@ class Manager(object):
                 targets = [t for t in targets if t in eligible_targets]
 
             if not targets:
-                # Don't bother planning (and more importantly populating) zones
-                # when we don't have any eligible targets, waste of
-                # time/resources
                 self.log.info('sync:   no eligible targets, skipping')
                 continue
 
@@ -1056,8 +471,6 @@ class Manager(object):
                     self._executor.submit(self._populate_and_plan, **kwargs)
                 )
 
-        # Wait on all results and unpack/flatten the plans and store the
-        # desired states in case we need them below
         plans = []
         desired = {}
         for future in futures:
@@ -1066,7 +479,6 @@ class Manager(object):
             for plan in ps:
                 plans.append(plan)
 
-        # Populate aliases zones.
         futures = []
         for zone_name, zone_source in aliased_zones.items():
             source_config = self.config['zones'][zone_source]
@@ -1088,29 +500,18 @@ class Manager(object):
                 )
             )
 
-        # Wait on results and unpack/flatten the plans, ignore the desired here
-        # as these are aliased zones
         plans += [p for f in futures for p in f.result()[0]]
 
         if delayed_arpa:
-            # if delaying arpa all of the non-arpa zones have been processed now
-            # so it's time to plan them
             self.log.info(
                 'sync: processing %d delayed arpa zones', len(delayed_arpa)
             )
-            # populate and plan them
             futures = [
                 self._executor.submit(self._populate_and_plan, **kwargs)
                 for kwargs in delayed_arpa
             ]
-            # wait on the results and unpack/flatten the plans
             plans += [p for f in futures for p in f.result()[0]]
 
-        # Best effort sort plans children first so that we create/update
-        # children zones before parents which should allow us to more safely
-        # extract things into sub-zones. Combining a child back into a parent
-        # can't really be done all that safely in general so we'll optimize for
-        # this direction.
         plans.sort(key=self._plan_keyer, reverse=True)
 
         for output in self.plan_outputs.values():
@@ -1215,18 +616,10 @@ class Manager(object):
                 target = self.providers[output_provider]
             except KeyError as e:
                 raise ManagerException(f'Unknown output_provider: {e.args[0]}')
-            # The chosen output provider has to support a directory property so
-            # that we can tell it where the user has requested the dumped files
-            # to reside.
             if not hasattr(target, 'directory'):
                 msg = f'output_provider={output_provider}, does not support directory property'
                 raise ManagerException(msg)
             if target.directory != output_dir:
-                # If the requested target doesn't match what's configured in
-                # the chosen provider then we'll need to set it. Before doing
-                # that we make a copy of the provider so that it can remain
-                # unchanged and potentially be used as a source, e.g. copying
-                # from one yaml to another
                 if not hasattr(target, 'copy'):
                     msg = f'output_provider={output_provider}, does not support copy method'
                     raise ManagerException(msg)
@@ -1247,10 +640,8 @@ class Manager(object):
         zones = self._preprocess_zones(zones, sources=sources)
 
         if '*' in zone:
-            # we want to do everything
             zones = zones.items()
         else:
-            # we want to do a specific zone
             try:
                 zones = [(zone, zones[zone])]
             except KeyError:
@@ -1269,7 +660,6 @@ class Manager(object):
             for source in sources:
                 source.populate(zone, lenient=lenient)
 
-            # Apply processors
             for processor in processors:
                 try:
                     zone = processor.process_source_zone(
@@ -1296,7 +686,6 @@ class Manager(object):
             target.apply(plan)
 
     def validate_configs(self, lenient=False):
-        # TODO: this code can probably be shared with stuff in sync
 
         zones = self.config['zones']
         zones = self._preprocess_zones(zones)
@@ -1319,8 +708,6 @@ class Manager(object):
                         f'Invalid alias zone {decoded_zone_name}: source zone {source_zone} is an alias zone'
                     )
 
-                # this is just here to satisfy coverage, see
-                # https://github.com/nedbat/coveragepy/issues/198
                 source_zone = source_zone
                 continue
 
@@ -1332,9 +719,6 @@ class Manager(object):
                 )
 
             try:
-                # rather than using a list comprehension, we break this
-                # loop out so that the `except` block below can reference
-                # the `source`
                 collected = []
                 for source in sources:
                     collected.append(self.providers[source])
@@ -1351,10 +735,8 @@ class Manager(object):
 
             zone.validate(lenient=zone_lenient)
 
-            # check that processors are in order if any are specified
             processors = config.get('processors') or []
             try:
-                # same as above, but for processors this time
                 for processor in processors:
                     collected.append(self.processors[processor])
             except KeyError:
@@ -1375,10 +757,6 @@ class Manager(object):
             delete_pcent_threshold = zone.get("delete_pcent_threshold", None)
             ignore_subzone_adds = zone.get("ignore_subzone_adds", False)
             context = getattr(zone, 'context', None)
-            # Per-zone validator config (e.g. `disable_validators`, additive
-            # to the global `manager.validators` config) is interpreted by
-            # Zone itself, which raises ZoneException for invalid entries
-            # (e.g. attempting to disable a bridge validator).
             validators = zone.get('validators')
 
             return Zone(

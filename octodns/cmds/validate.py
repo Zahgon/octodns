@@ -1,7 +1,4 @@
 #!/usr/bin/env python
-'''
-Octo-DNS Validator
-'''
 
 from logging import WARNING, getLogger
 from sys import exit
@@ -16,8 +13,6 @@ class FlaggingHandler:
     def __init__(self):
         self.flag = False
 
-    def handle(self, record):
-        self.flag = True
 
 
 def main():

@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 from logging import getLogger
@@ -81,31 +78,7 @@ class GeoCodes(object):
             'province_code': province_code,
         }
 
-    @classmethod
-    def country_to_code(cls, country):
-        for continent, countries in geo_data.items():
-            if country in countries:
-                return f'{continent}-{country}'
-        cls.log.warning('country_to_code: unrecognized country "%s"', country)
-        return
 
-    @classmethod
-    def province_to_code(cls, province):
-        # We cheat on this one a little since we only support provinces in
-        # NA-US, NA-CA
-        if (
-            province not in geo_data['NA']['US']['provinces']
-            and province not in geo_data['NA']['CA']['provinces']
-        ):
-            cls.log.warning(
-                'country_to_code: unrecognized province "%s"', province
-            )
-            return
-        if province in geo_data['NA']['US']['provinces']:
-            country = 'US'
-        if province in geo_data['NA']['CA']['provinces']:
-            country = 'CA'
-        return f'NA-{country}-{province}'
 
 
 class GeoValue(EqualityTupleMixin):
@@ -133,31 +106,13 @@ class GeoValue(EqualityTupleMixin):
         self.subdivision_code = match.group('subdivision_code')
         self.values = sorted(values)
 
-    @property
-    def parents(self):
-        bits = self.code.split('-')[:-1]
-        while bits:
-            yield '-'.join(bits)
-            bits.pop()
 
-    def _equality_tuple(self):
-        return (
-            self.continent_code,
-            self.country_code,
-            self.subdivision_code,
-            self.values,
-        )
 
     def __repr__(self):
         return f"'Geo {self.continent_code} {self.country_code} {self.subdivision_code} {self.values}'"
 
 
 class GeoValidator(RecordValidator):
-    '''
-    Validates the deprecated ``geo`` block of a record: each key is a
-    valid continent/country/subdivision code and each list of values
-    passes the record's value-type validation.
-    '''
 
     def validate(self, record_cls, name, fqdn, data, disabled=None):
         reasons = []
@@ -185,11 +140,6 @@ class GeoValidator(RecordValidator):
 
 
 class _GeoMixin(ValuesMixin):
-    '''
-    Adds GeoDNS support to a record.
-
-    Must be included before `Record`.
-    '''
 
     VALIDATORS = [GeoValidator('geo', sets={'legacy'})]
 
@@ -219,14 +169,6 @@ class _GeoMixin(ValuesMixin):
         for code, values in self.geo.items():
             self.geo[code] = GeoValue(code, values)
 
-    def _data(self):
-        ret = super()._data()
-        if self.geo:
-            geo = {}
-            for code, value in self.geo.items():
-                geo[code] = value.values
-            ret['geo'] = geo
-        return ret
 
     def changes(self, other, target):
         if target.SUPPORTS_GEO:

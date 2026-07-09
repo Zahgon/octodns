@@ -1,17 +1,9 @@
-#
-#
-#
 
 from .base import Zone
 from .validator import ValidationReason, ZoneValidator
 
 
 class DnameCoexistenceValidator(ZoneValidator):
-    '''
-    Verify that DNAME records do not coexist with CNAME records at any node,
-    or with NS records at a non-apex node. Warn about records occluded by DNAME
-    records.
-    '''
 
     def validate(self, zone):
         reasons = []

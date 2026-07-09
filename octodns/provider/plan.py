@@ -1,6 +1,3 @@
-#
-#
-#
 
 from collections import defaultdict
 from io import StringIO
@@ -52,15 +49,10 @@ class Plan(object):
     ):
         self.existing = existing
         self.desired = desired
-        # Sort changes to ensure we always have a consistent ordering for
-        # things that make assumptions about that. Many providers will do their
-        # own ordering to ensure things happen in a way that makes sense to
-        # them and/or is as safe as possible.
         self.changes = sorted(changes)
         self.exists = exists
         self.meta = meta
 
-        # Zone thresholds take precedence over provider
         if existing and existing.update_pcent_threshold is not None:
             self.update_pcent_threshold = existing.update_pcent_threshold
         else:
@@ -76,9 +68,6 @@ class Plan(object):
 
         self.log.debug('__init__: %s', self.__repr__())
 
-    @property
-    def data(self):
-        return {'changes': [c.data for c in self.changes], 'meta': self.meta}
 
     def raise_if_unsafe(self):
         if (
@@ -116,8 +105,6 @@ class Plan(object):
                     self.existing.decoded_name,
                 )
 
-        # If we have any changes of the root NS record for the zone it's a huge
-        # deal and force should always be required for extra care
         if self.exists and any(
             c
             for c in self.changes
@@ -143,23 +130,10 @@ class _PlanOutput(object):
 
 
 def _custom_fh(func):
-    '''
-    Decorator that handles output_filename for plan output classes.
-    If output_filename is set, opens that file and passes it as fh.
-    '''
-
-    def wrapper(self, *args, **kwargs):
-        if self.output_filename is not None:
-            with open(self.output_filename, 'w') as fh:
-                kwargs['fh'] = fh
-                return func(self, *args, **kwargs)
-        return func(self, *args, **kwargs)
-
-    return wrapper
+    pass
 
 
 class _PlanFhOutput(_PlanOutput):
-    '''Intermediate class for plan outputs that write to a file handle.'''
 
     def __init__(self, name, output_filename=None):
         super().__init__(name)
@@ -290,7 +264,6 @@ class PlanMarkdown(_PlanFhOutput):
                     fh.write(' | ')
                     fh.write(record._type)
                     fh.write(' | ')
-                    # TTL
                     if existing:
                         fh.write(str(existing.ttl))
                         fh.write(' | ')
@@ -362,7 +335,6 @@ class PlanHtml(_PlanFhOutput):
                     fh.write('</td>\n    <td>')
                     fh.write(record._type)
                     fh.write('</td>\n')
-                    # TTL
                     if existing:
                         fh.write('    <td>')
                         fh.write(str(existing.ttl))

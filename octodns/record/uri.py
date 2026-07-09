@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 
@@ -12,11 +9,6 @@ from .validator import RecordValidator, ValidationReason, ValueValidator
 
 
 class UriNameValidator(RecordValidator):
-    '''
-    Validates that a URI record's name matches the
-    ``_service._protocol`` pattern required by RFC 7553, or is a
-    wildcard.
-    '''
 
     _name_re = re.compile(r'^(\*|_[^\.]+)\.[^\.]+')
 
@@ -31,15 +23,10 @@ class UriNameValidator(RecordValidator):
 
 
 class UriValueValidator(ValueValidator):
-    '''
-    Validates URI rdata: priority and weight are present and
-    integer-parsable, and target is non-empty.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
         for value in data:
-            # TODO: validate algorithm and fingerprint_type values
             try:
                 int(value['priority'])
             except KeyError:
@@ -73,10 +60,6 @@ class UriValueValidator(ValueValidator):
                         ValidationReason('missing target', validator_id=self.id)
                     )
                     continue
-                # actual validation of the target is non-trivial and specific
-                # to the details of the schema etc. rfc3986 has support for
-                # validation, but we don't currently require the module and
-                # this seems too esoteric a use case to add it
             except KeyError:
                 reasons.append(
                     ValidationReason('missing target', validator_id=self.id)
@@ -85,18 +68,6 @@ class UriValueValidator(ValueValidator):
 
 
 class UriValueRfcValidator(ValueValidator):
-    '''
-    Strict URI rdata validator per RFC 7553 §4.
-
-    - ``priority`` must be an integer in [0, 65535] (uint16).
-    - ``weight`` must be an integer in [0, 65535] (uint16).
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -150,26 +121,7 @@ class UriValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(self, value):
-        try:
-            priority, weight, target = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            priority = int(priority)
-        except ValueError:
-            pass
-        try:
-            weight = int(weight)
-        except ValueError:
-            pass
-        target = unquote(target)
-        return {'priority': priority, 'weight': weight, 'target': target}
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -180,37 +132,13 @@ class UriValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def priority(self):
-        return self['priority']
 
-    @priority.setter
-    def priority(self, value):
-        self['priority'] = value
 
-    @property
-    def weight(self):
-        return self['weight']
 
-    @weight.setter
-    def weight(self, value):
-        self['weight'] = value
 
-    @property
-    def target(self):
-        return self['target']
 
-    @target.setter
-    def target(self, value):
-        self['target'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return f'{self.priority} {self.weight} "{self.target}"'
 
     def template(self, params):
         if '{' not in self.target:
@@ -222,30 +150,12 @@ class UriValue(EqualityTupleMixin, dict):
     def __hash__(self):
         return hash(self.__repr__())
 
-    def _equality_tuple(self):
-        return (self.priority, self.weight, self.target)
 
     def __repr__(self):
         return f"'{self.priority} {self.weight} \"{self.target}\"'"
 
 
 class UriNameRfcValidator(RecordValidator):
-    '''
-    Strict URI name validator per RFC 7553 §3 and RFC 6335 §5.1.
-
-    Requires the first two labels of the record name to be
-    ``_service._proto`` (``*._proto`` is still accepted for wildcards).
-    Both label bodies (after the leading ``_``) must conform to the
-    RFC 6335 §5.1 service name syntax: 1-15 characters, starting with a
-    letter, ending with a letter or digit, containing only letters,
-    digits, and hyphens, and with no consecutive hyphens.
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     _max_len = 15
 

@@ -1,6 +1,3 @@
-#
-#
-#
 
 from logging import getLogger
 from typing import List, Optional
@@ -22,34 +19,6 @@ class SpfDnsLookupException(ProcessorException):
 
 
 class SpfDnsLookupProcessor(BaseProcessor):
-    '''
-    Validate that SPF values in TXT records are valid.
-
-    Example usage::
-
-      processors:
-        spf:
-          class: octodns.processor.spf.SpfDnsLookupProcessor
-
-      zones:
-        example.com.:
-          sources:
-            - config
-          processors:
-            - spf
-          targets:
-            - route53
-
-    The validation can be skipped for specific records by setting the lenient
-    flag, e.g.::
-
-      _spf:
-        octodns:
-          lenient: true
-        ttl: 86400
-        type: TXT
-        value: v=spf1 ptr ~all
-    '''
 
     log = getLogger('SpfDnsLookupProcessor')
 
@@ -64,14 +33,11 @@ class SpfDnsLookupProcessor(BaseProcessor):
             f"_get_spf_from_txt_values: record={record.fqdn} values={values}"
         )
 
-        # SPF values to validate will begin with 'v=spf1 '
         spf = [value for value in values if value.startswith('v=spf1 ')]
 
-        # No SPF values in the TXT record
         if len(spf) == 0:
             return None
 
-        # More than one SPF value resolves as "permerror", https://datatracker.ietf.org/doc/html/rfc7208#section-4.5
         if len(spf) > 1:
             raise SpfValueException(
                 f"{record.fqdn} has more than one SPF value in the TXT record"
@@ -114,11 +80,9 @@ class SpfDnsLookupProcessor(BaseProcessor):
                     f"{record.fqdn} uses the deprecated ptr mechanism"
                 )
 
-            # These mechanisms cost one DNS lookup each
             if term.startswith(('a', 'mx', 'exists:', 'redirect', 'include:')):
                 lookups += 1
 
-            # The include mechanism can result in further lookups after resolving the DNS record
             if term.startswith('include:'):
                 domain = term[len('include:') :]
                 answer = dns.resolver.resolve(domain, 'TXT')

@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 
@@ -11,16 +8,7 @@ from .validator import ValidationReason, ValueValidator
 
 
 class SshfpValueValidator(ValueValidator):
-    '''
-    Validates SSHFP rdata: ``algorithm`` and ``fingerprint_type`` are
-    from the recognized sets in RFC 4255/6594, and the ``fingerprint``
-    hex string's length matches the fingerprint type (SHA-1 = 40,
-    SHA-256 = 64).
-    '''
 
-    # Expected fingerprint hex-string length per fingerprint_type, from RFC
-    # 4255/6594: type 1 = SHA-1 (160 bits, 40 hex chars), type 2 = SHA-256
-    # (256 bits, 64 hex chars).
     FINGERPRINT_LENGTHS = {1: 40, 2: 64}
 
     def validate(self, value_cls, data, _type):
@@ -46,8 +34,6 @@ class SshfpValueValidator(ValueValidator):
                         validator_id=self.id,
                     )
                 )
-            # Start unset so the length check below can tell the difference
-            # between a known-good fingerprint_type and a missing/invalid one.
             fingerprint_type = None
             try:
                 fingerprint_type = int(value['fingerprint_type'])
@@ -77,10 +63,6 @@ class SshfpValueValidator(ValueValidator):
                         'missing fingerprint', validator_id=self.id
                     )
                 )
-            # Only length-check when we have both a known fingerprint_type and
-            # an actual fingerprint; unknown types and missing fingerprints
-            # are already reported above and we don't want to stack a
-            # confusing secondary error on top of them.
             elif fingerprint_type in self.FINGERPRINT_LENGTHS:
                 expected = self.FINGERPRINT_LENGTHS[fingerprint_type]
                 actual = len(value['fingerprint'])
@@ -95,21 +77,6 @@ class SshfpValueValidator(ValueValidator):
 
 
 class SshfpValueRfcValidator(ValueValidator):
-    '''
-    Strict SSHFP rdata validator per RFC 4255/6594/7479/8709.
-
-    - ``algorithm`` must be an integer in [0, 255].
-    - ``fingerprint_type`` must be an integer in [0, 255].
-    - ``fingerprint`` must be a valid lowercase hex string.
-    - For ``fingerprint_type`` 1 (SHA-1): fingerprint must be 40 hex chars.
-    - For ``fingerprint_type`` 2 (SHA-256): fingerprint must be 64 hex chars.
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     _hex_re = re.compile(r'^[0-9a-fA-F]+$')
     _fingerprint_type_lengths = {1: 40, 2: 64}
@@ -175,19 +142,6 @@ class SshfpValueRfcValidator(ValueValidator):
 
 
 class SshfpValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that SSHFP records use SHA-256 (fingerprint_type 2) rather
-    than the deprecated SHA-1 (fingerprint_type 1).
-
-    SHA-1 is cryptographically weak; RFC 8709 formalises Ed25519 support
-    and operational guidance consistently recommends SHA-256 fingerprints.
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -226,36 +180,11 @@ class SshfpValue(EqualityTupleMixin, dict):
             'properties': {
                 'algorithm': {'enum': list(cls.VALID_ALGORITHMS)},
                 'fingerprint_type': {'enum': list(cls.VALID_FINGERPRINT_TYPES)},
-                # fingerprint length-matches-type is enforced by octoDNS at
-                # load time, not expressible cleanly in JSON Schema
                 'fingerprint': {'type': 'string'},
             },
         }
 
-    @classmethod
-    def parse_rdata_text(self, value):
-        try:
-            algorithm, fingerprint_type, fingerprint = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            algorithm = int(algorithm)
-        except ValueError:
-            pass
-        try:
-            fingerprint_type = int(fingerprint_type)
-        except ValueError:
-            pass
-        fingerprint = unquote(fingerprint)
-        return {
-            'algorithm': algorithm,
-            'fingerprint_type': fingerprint_type,
-            'fingerprint': fingerprint,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -266,37 +195,13 @@ class SshfpValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def algorithm(self):
-        return self['algorithm']
 
-    @algorithm.setter
-    def algorithm(self, value):
-        self['algorithm'] = value
 
-    @property
-    def fingerprint_type(self):
-        return self['fingerprint_type']
 
-    @fingerprint_type.setter
-    def fingerprint_type(self, value):
-        self['fingerprint_type'] = value
 
-    @property
-    def fingerprint(self):
-        return self['fingerprint']
 
-    @fingerprint.setter
-    def fingerprint(self, value):
-        self['fingerprint'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return f'{self.algorithm} {self.fingerprint_type} {self.fingerprint}'
 
     def template(self, params):
         if '{' not in self.fingerprint:
@@ -308,8 +213,6 @@ class SshfpValue(EqualityTupleMixin, dict):
     def __hash__(self):
         return hash(self.__repr__())
 
-    def _equality_tuple(self):
-        return (self.algorithm, self.fingerprint_type, self.fingerprint)
 
     def __repr__(self):
         return f"'{self.algorithm} {self.fingerprint_type} {self.fingerprint}'"

@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 
@@ -17,11 +14,6 @@ from .validator import RecordValidator, ValidationReason, ValueValidator
 
 
 class SrvNameValidator(RecordValidator):
-    '''
-    Validates that an SRV record's name matches the
-    ``_service._protocol`` pattern required by RFC 2782 (e.g.
-    ``_http._tcp``), or is a wildcard.
-    '''
 
     _name_re = re.compile(r'^(\*|_[^\.]+)\.[^\.]+')
 
@@ -36,15 +28,10 @@ class SrvNameValidator(RecordValidator):
 
 
 class SrvValueValidator(ValueValidator):
-    '''
-    Validates SRV rdata: priority, weight, and port are present and
-    integer-parsable, and target is a valid FQDN.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
         for value in data:
-            # TODO: validate algorithm and fingerprint_type values
             try:
                 int(value['priority'])
             except KeyError:
@@ -96,23 +83,6 @@ class SrvValueValidator(ValueValidator):
 
 
 class SrvNameRfcValidator(RecordValidator):
-    '''
-    Strict SRV name validator per RFC 2782 and RFC 6335 §5.1.
-
-    Requires the first two labels of the record name to be
-    ``_service._proto`` (``*._proto`` is still accepted for wildcards).
-    Both the service and proto label bodies (after the leading ``_``)
-    must conform to the RFC 6335 §5.1 service name syntax: 1-15
-    characters, starting with a letter, ending with a letter or digit,
-    containing only letters, digits, and hyphens, and with no
-    consecutive hyphens.
-
-    Enabled as part of the ``rfc`` validator set::
-
-      manager:
-        enabled:
-          - rfc
-    '''
 
     _max_len = 15
 
@@ -161,26 +131,6 @@ class SrvNameRfcValidator(RecordValidator):
 
 
 class SrvValueRfcValidator(ValueValidator):
-    '''
-    Strict SRV rdata validator per RFC 2782.
-
-    - ``priority``, ``weight``, and ``port`` must each be in the
-      0-65535 range.
-    - When ``target`` is ``"."``, ``priority``, ``weight``, and
-      ``port`` must all be ``0`` (RFC 2782 "service not available"
-      convention).
-    - When ``target`` is not ``"."``, ``port`` must be greater than
-      0 (port 0 is IANA-reserved).
-
-    Assumes the base ``SrvValueValidator`` has already caught missing
-    or non-integer fields; entries that fail those checks are skipped
-    here to avoid duplicated reasons. Enabled as part of the ``rfc``
-    validator set::
-
-      manager:
-        enabled:
-          - rfc
-    '''
 
     @staticmethod
     def _as_int(value, field):
@@ -225,16 +175,6 @@ class SrvValueRfcValidator(ValueValidator):
 
 
 class SrvValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that the SRV ``target`` field ends with a trailing ``.``
-    (fully-qualified name).
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -248,9 +188,6 @@ class SrvValueBestPracticeValidator(ValueValidator):
 
 
 class SrvValueNotIpValidator(ValueValidator):
-    '''
-    Checks that the SRV ``target`` field is not an IP address.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -288,35 +225,7 @@ class SrvValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(self, value):
-        try:
-            priority, weight, port, target = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            priority = int(priority)
-        except ValueError:
-            pass
-        try:
-            weight = int(weight)
-        except ValueError:
-            pass
-        try:
-            port = int(port)
-        except ValueError:
-            pass
-        target = unquote(target)
-        return {
-            'priority': priority,
-            'weight': weight,
-            'port': port,
-            'target': target,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
         super().__init__(
@@ -328,45 +237,15 @@ class SrvValue(EqualityTupleMixin, dict):
             }
         )
 
-    @property
-    def priority(self):
-        return self['priority']
 
-    @priority.setter
-    def priority(self, value):
-        self['priority'] = value
 
-    @property
-    def weight(self):
-        return self['weight']
 
-    @weight.setter
-    def weight(self, value):
-        self['weight'] = value
 
-    @property
-    def port(self):
-        return self['port']
 
-    @port.setter
-    def port(self, value):
-        self['port'] = value
 
-    @property
-    def target(self):
-        return self['target']
 
-    @target.setter
-    def target(self, value):
-        self['target'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return f"{self.priority} {self.weight} {self.port} {self.target}"
 
     def template(self, params):
         if '{' not in self.target:
@@ -378,8 +257,6 @@ class SrvValue(EqualityTupleMixin, dict):
     def __hash__(self):
         return hash(self.__repr__())
 
-    def _equality_tuple(self):
-        return (self.priority, self.weight, self.port, self.target)
 
     def __repr__(self):
         return f"'{self.priority} {self.weight} {self.port} {self.target}'"

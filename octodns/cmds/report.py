@@ -1,7 +1,4 @@
 #!/usr/bin/env python
-'''
-Octo-DNS Reporter
-'''
 
 from asyncio import Semaphore, new_event_loop, wait
 from collections import defaultdict
@@ -117,22 +114,16 @@ def main():
 
         try:
             ip = ip_address(server)
-            # "2001:4860:4860:0:0:0:0:8888" => "2001:4860:4860::8888"
             resolver = ip.compressed
 
-        # The specified server isn't a valid IP address, maybe it's a valid
-        # hostname? So we try to resolve it.
         except ValueError:
-            # IPv4 first, then IPv6.
             for rrtype in ['A', 'AAAA']:
                 try:
                     query = resolve(server, rrtype)
                     resolver = str(query.rrset[0])
                     is_hostname = True
-                    # Exit on first IP address found.
                     break
 
-                # NXDOMAIN, NoAnswer, NoNameservers...
                 except Exception:
                     continue
 
@@ -193,8 +184,6 @@ def main():
             values_check = {}
 
             for resolver in resolvers:
-                # Stripping the surrounding quotes of TXT records values to
-                # avoid them being unnecessarily escaped by JSON module.
                 answer = [a.strip('"') for a in answers.get(resolver, [])]
                 jsonout[record.decoded_fqdn][record._type][resolver] = answer
                 values_check[' '.join(answer).lower()] = True

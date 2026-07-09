@@ -1,6 +1,3 @@
-#
-#
-#
 
 from logging import getLogger
 from re import compile as re_compile
@@ -11,59 +8,7 @@ from .validator import ValidationReason, ZoneValidator
 
 
 class MailZoneValidator(ZoneValidator):
-    '''
-    Comprehensive best-practice validator for mail records (MX, SPF, DMARC).
 
-    Can operate in two modes: 'mail' and 'no-mail'. In 'auto' mode (default),
-    it detects the apex mode based on the presence of an apex MX record or an
-    apex SPF record. If neither is present, it is a no-op for the apex (a lone
-    DMARC record is not treated as a mail-mode signal). Mode is determined
-    MX-first: if an apex MX record exists, Null MX (0 .) means 'no-mail',
-    any other MX means 'mail'. If there is no apex MX, strict SPF
-    'v=spf1 -all' at the apex means 'no-mail'; any other SPF means 'mail'.
-    DMARC policy (p=) is never used for mode detection because p=reject is
-    the recommended best practice for domains that DO send mail (RFC 7489)
-    and therefore cannot discriminate between mail and no-mail zones.
-
-    Every non-apex sub-domain that has MX records is also validated (redundancy
-    + SPF). In 'auto' mode each sub-domain's mode is detected independently:
-    null MX → 'no-mail', otherwise → 'mail'. In explicit 'mail' or 'no-mail'
-    mode, the configured mode propagates to sub-domains.
-
-    'mail' mode enforces:
-
-    - At least ``min_mx`` MX records for redundancy (default 2) at the apex
-      and throughout the zone. MX records with a single value whose exchange
-      matches a known single-MX provider (see ``DEFAULT_SINGLE_MX_REGEXES``)
-      or a user-supplied ``single_mx_regexes`` pattern are exempt from this
-      check.
-    - Presence of an SPF record at the apex.
-    - SPF record terminates with ~all or -all.
-    - Presence of a DMARC record at _dmarc.
-    - Each sub-domain with MX has an SPF record terminating with ~all or -all.
-
-    'no-mail' mode enforces:
-
-    - Presence of a single Null MX record (0 .) at the apex.
-    - SPF record at the apex is exactly 'v=spf1 -all'.
-    - DMARC record at _dmarc has p=reject.
-    - Each sub-domain with MX has a single Null MX (0 .) and strict SPF
-      'v=spf1 -all'.
-
-    DMARC is not required at the sub-domain level because it inherits from the
-    parent zone per RFC 7489 §6.6.3.
-    '''
-
-    # MX exchanges of providers known to (correctly) operate with a single MX
-    # record. A record with exactly one value whose exchange matches one of
-    # these patterns is exempt from the ``min_mx`` redundancy check. Patterns
-    # are matched via re.search against the exchange, normalized to always
-    # include a trailing dot (see ``_is_single_mx_provider``) so an exchange
-    # missing one (e.g. the ``mx-value-best-practice`` trailing-dot check was
-    # disabled for the zone) still matches.
-    #
-    # PRs welcome: if you run across another reputable provider that only hands
-    # out a single MX, please add it here.
     DEFAULT_SINGLE_MX_REGEXES = (
         r'^(feedback|inbound)-smtp\..+\.amazon(aws|ses)\.com\.$',  # Amazon AWS (region-specific)
         r'^inbound\.postmarkapp\.com\.$',  # Postmark
@@ -83,7 +28,6 @@ class MailZoneValidator(ZoneValidator):
         self.mode = mode
         self.min_mx = min_mx
         self._single_mx_res = []
-        # use set to get a unique list of regexes
         for r in set(
             (*self.DEFAULT_SINGLE_MX_REGEXES, *(single_mx_regexes or []))
         ):
@@ -95,11 +39,7 @@ class MailZoneValidator(ZoneValidator):
                 )
 
     def _is_single_mx_provider(self, mx_record):
-        # called only when mx_record has exactly one value
         exchange = str(mx_record.values[0].exchange)
-        # normalize so a value missing its trailing dot (e.g. the
-        # trailing-dot best-practice validator was disabled for this zone)
-        # still matches the (dot-anchored) known-provider patterns.
         if not exchange.endswith('.'):
             exchange += '.'
         return any(r.search(exchange) for r in self._single_mx_res)
@@ -162,7 +102,6 @@ class MailZoneValidator(ZoneValidator):
         if dmarc_txt:
             records.add(dmarc_txt)
 
-        # Check for presence at apex
         if not apex_mx_record:
             reasons.append(
                 ValidationReason(
@@ -172,7 +111,6 @@ class MailZoneValidator(ZoneValidator):
                 )
             )
 
-        # SPF
         if not apex_spf_value:
             reasons.append(
                 ValidationReason(
@@ -192,7 +130,6 @@ class MailZoneValidator(ZoneValidator):
                 )
             )
 
-        # DMARC
         if not dmarc_value:
             reasons.append(
                 ValidationReason(
@@ -233,7 +170,6 @@ class MailZoneValidator(ZoneValidator):
         if dmarc_txt:
             records.add(dmarc_txt)
 
-        # MX
         if not apex_mx_record:
             reasons.append(
                 ValidationReason(
@@ -251,7 +187,6 @@ class MailZoneValidator(ZoneValidator):
                 )
             )
 
-        # SPF
         if apex_spf_value is None:
             reasons.append(
                 ValidationReason(
@@ -269,7 +204,6 @@ class MailZoneValidator(ZoneValidator):
                 )
             )
 
-        # DMARC
         if dmarc_value is None:
             reasons.append(
                 ValidationReason(
@@ -368,7 +302,6 @@ class MailZoneValidator(ZoneValidator):
 
         apex_mx_record = zone.get_type('', 'MX')
 
-        # MX redundancy (Apex and elsewhere)
         for record in (
             [apex_mx_record] if apex_mx_record else []
         ) + non_apex_mx:
@@ -376,8 +309,6 @@ class MailZoneValidator(ZoneValidator):
                 continue
 
             if len(record.values) < self.min_mx:
-                # only a lone MX can belong to an exempt single-MX provider;
-                # skip the regex matching when it couldn't help
                 if len(record.values) == 1 and self._is_single_mx_provider(
                     record
                 ):
@@ -419,11 +350,6 @@ class MailZoneValidator(ZoneValidator):
             dmarc_value = dmarc_value[0]
 
         if mode == 'auto':
-            # Update mode to mail/no-mail based on detection.
-            # MX is the primary signal; SPF is the fallback. DMARC policy is
-            # never used for detection: p=reject is the recommended practice
-            # for domains that DO send mail and therefore cannot distinguish
-            # mail from no-mail zones (issue #1422).
             if apex_mx_record or apex_spf_value:
                 self.log.debug(
                     'validate: zone=%s, has mail related records/values, apex_mx_record=%s, apex_spf_value=%s, dmarc_value=%s',
@@ -493,11 +419,6 @@ class MailZoneValidator(ZoneValidator):
 
 
 class MxTargetNotCnameZoneValidator(ZoneValidator):
-    '''
-    Checks that MX records do not point to exchanges that are CNAMEs within
-    the same zone. Per RFC 2181 §10.3, the MX exchange must be an A/AAAA
-    record, not a CNAME.
-    '''
 
     def validate(self, zone):
         reasons = []
@@ -529,10 +450,6 @@ Zone.register_zone_validator(MailZoneValidator('mail', sets={'best-practice'}))
 
 
 class MxTargetResolvableInZoneZoneValidator(ZoneValidator):
-    '''
-    Checks that ``MX`` exchanges pointing to targets within the same zone have
-    corresponding address records.
-    '''
 
     def validate(self, zone):
         reasons = []

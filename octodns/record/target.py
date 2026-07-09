@@ -1,6 +1,3 @@
-#
-#
-#
 
 import ipaddress
 
@@ -67,18 +64,12 @@ def _check_target_trailing_dot(target, _type, key='value', validator_id=None):
 
 
 class TargetValueValidator(ValueValidator):
-    '''
-    Validates a single-value target FQDN (CNAME, ALIAS, DNAME, PTR).
-    '''
 
     def validate(self, value_cls, data, _type):
         return _check_target_format(data, _type, validator_id=self.id)
 
 
 class TargetsValueValidator(ValueValidator):
-    '''
-    Validates a list of target FQDNs (NS). Rejects empty lists.
-    '''
 
     def validate(self, value_cls, data, _type):
         if not data:
@@ -92,18 +83,12 @@ class TargetsValueValidator(ValueValidator):
 
 
 class TargetValueNotIpValidator(ValueValidator):
-    '''
-    Checks that a single-value target is not an IP address.
-    '''
 
     def validate(self, value_cls, data, _type):
         return _check_target_not_ip(data, _type, validator_id=self.id)
 
 
 class TargetsValueNotIpValidator(ValueValidator):
-    '''
-    Checks that each target in a multi-value record is not an IP address.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -116,33 +101,12 @@ class TargetsValueNotIpValidator(ValueValidator):
 
 
 class TargetValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that a single-value target ends with a trailing ``.`` (i.e. is
-    an absolute/fully-qualified name).  Without the trailing dot, resolvers
-    may append the host's search domain, multiplying query traffic.
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         return _check_target_trailing_dot(data, _type, validator_id=self.id)
 
 
 class TargetsValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that each target in a multi-value record ends with a trailing
-    ``.`` (i.e. is an absolute/fully-qualified name).
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -162,27 +126,16 @@ class _TargetValue(str):
         ),
     ]
 
-    @classmethod
-    def parse_rdata_text(self, value):
-        return value
 
     @classmethod
     def _schema(cls):
         return {'type': 'string'}
 
-    @classmethod
-    def process(cls, value):
-        if value:
-            return cls(value)
-        return None
 
     def __new__(cls, v):
         v = idna_encode(v)
         return super().__new__(cls, v)
 
-    @property
-    def rdata_text(self):
-        return self
 
     def template(self, params):
         if '{' not in self:
@@ -190,8 +143,6 @@ class _TargetValue(str):
         return self.__class__(self.format(**params))
 
 
-#
-# much like _TargetValue, but geared towards multiple values
 class _TargetsValue(str):
     VALIDATORS = [
         TargetsValueValidator('targets-value-rfc', sets={'legacy', 'strict'}),
@@ -201,25 +152,16 @@ class _TargetsValue(str):
         ),
     ]
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        return value
 
     @classmethod
     def _schema(cls):
         return {'type': 'string'}
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __new__(cls, v):
         v = idna_encode(v)
         return super().__new__(cls, v)
 
-    @property
-    def rdata_text(self):
-        return self
 
     def template(self, params):
         if '{' not in self:

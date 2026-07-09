@@ -8,29 +8,6 @@ class TTLArgumentException(ProcessorException):
 
 
 class TtlClampProcessor(BaseProcessor):
-    """
-    Processor that clamps TTL values to a specified range.
-
-    Configuration:
-        min_ttl: Minimum TTL value (default: 300 seconds / 5 minutes)
-        max_ttl: Maximum TTL value (default: 86400 seconds / 24 hours)
-
-    Example config.yaml:
-        processors:
-          clamp:
-            class: octodns.processor.clamp.TtlClampProcessor
-            min_ttl: 300
-            max_ttl: 3600
-
-        zones:
-          example.com.:
-            sources:
-              - config
-            processors:
-              - clamp
-            targets:
-              - route53
-    """
 
     def __init__(self, id, min_ttl=300, max_ttl=86400, **kwargs):
         super().__init__(id, **kwargs)

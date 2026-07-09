@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 from logging import getLogger
@@ -13,21 +10,12 @@ from .validator import ValidationReason, ValueValidator
 
 
 class DsValueValidator(ValueValidator):
-    '''
-    Validates DS rdata. Supports both the current field names
-    (``key_tag``, ``algorithm``, ``digest_type``, ``digest``) and the
-    deprecated legacy field names (``flags``, ``protocol``,
-    ``algorithm``, ``public_key``), which will be removed in 2.0.
-    '''
 
     def validate(self, value_cls, data, _type):
         if not isinstance(data, (list, tuple)):
             data = (data,)
         reasons = []
         for value in data:
-            # we need to validate both "old" style field names and new
-            # it is safe to assume if public_key or flags are defined then it is "old" style
-            # A DS record without public_key doesn't make any sense and shouldn't have validated previously
             if "public_key" in value or "flags" in value:
                 deprecated(
                     'DS properties "algorithm", "flags", "public_key", and "protocol" support is DEPRECATED and will be removed in 2.0',
@@ -137,26 +125,6 @@ class DsValueValidator(ValueValidator):
 
 
 class DsValueRfcValidator(ValueValidator):
-    '''
-    Strict DS rdata validator per RFC 4034 §5.1, RFC 4509, and RFC 6605.
-
-    - ``key_tag`` must be in [0, 65535] (uint16).
-    - ``algorithm`` must be in [0, 255] (uint8).
-    - ``digest_type`` must be in [0, 255] (uint8).
-    - ``digest`` must be a valid hexadecimal string.
-    - For known digest types, the digest length is enforced:
-      type 1 (SHA-1) = 40 hex chars, type 2 (SHA-256) = 64 hex chars,
-      type 4 (SHA-384) = 96 hex chars.
-
-    The deprecated legacy field names (``flags``, ``protocol``,
-    ``public_key``) are not accepted in strict mode.
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     _hex_re = re.compile(r'^[0-9a-fA-F]+$')
     _digest_type_lengths = {1: 40, 2: 64, 4: 96}
@@ -224,22 +192,6 @@ class DsValueRfcValidator(ValueValidator):
 
 
 class DsValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks DS records against deprecated algorithms and digest types per
-    RFC 8624.
-
-    - ``digest_type`` 1 (SHA-1) is NOT RECOMMENDED (§3.3); use
-      digest_type 2 (SHA-256).
-    - Signing ``algorithm`` values 1 (RSA/MD5), 3 (DSA/SHA1),
-      5 (RSA/SHA-1), 6 (DSA-NSEC3-SHA1), and 7 (RSASHA1-NSEC3-SHA1)
-      are deprecated (§3.1).
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     _deprecated_algorithms = {
         1: 'RSA/MD5',
@@ -281,7 +233,6 @@ class DsValueBestPracticeValidator(ValueValidator):
 
 
 class DsValue(EqualityTupleMixin, dict):
-    # https://www.rfc-editor.org/rfc/rfc4034.html#section-5.1
     log = getLogger('DsValue')
 
     VALIDATORS = [
@@ -298,7 +249,6 @@ class DsValue(EqualityTupleMixin, dict):
             'type': 'object',
             'anyOf': [
                 {'required': ['key_tag', 'algorithm', 'digest_type', 'digest']},
-                # deprecated legacy form kept valid until 2.0
                 {'required': ['flags', 'protocol', 'algorithm', 'public_key']},
             ],
             'properties': {
@@ -316,38 +266,9 @@ class DsValue(EqualityTupleMixin, dict):
             },
         }
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        try:
-            key_tag, algorithm, digest_type, digest = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            key_tag = int(key_tag)
-        except ValueError:
-            pass
-        try:
-            algorithm = int(algorithm)
-        except ValueError:
-            pass
-        try:
-            digest_type = int(digest_type)
-        except ValueError:
-            pass
-        return {
-            'key_tag': key_tag,
-            'algorithm': algorithm,
-            'digest_type': digest_type,
-            'digest': digest,
-        }
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
-        # we need to instantiate both based on "old" style field names and new
-        # it is safe to assume if public_key or flags are defined then it is "old" style
         if "public_key" in value or "flags" in value:
             init = {
                 'key_tag': int(value['flags']),
@@ -364,47 +285,15 @@ class DsValue(EqualityTupleMixin, dict):
             }
         super().__init__(init)
 
-    @property
-    def key_tag(self):
-        return self['key_tag']
 
-    @key_tag.setter
-    def key_tag(self, value):
-        self['key_tag'] = value
 
-    @property
-    def algorithm(self):
-        return self['algorithm']
 
-    @algorithm.setter
-    def algorithm(self, value):
-        self['algorithm'] = value
 
-    @property
-    def digest_type(self):
-        return self['digest_type']
 
-    @digest_type.setter
-    def digest_type(self, value):
-        self['digest_type'] = value
 
-    @property
-    def digest(self):
-        return self['digest']
 
-    @digest.setter
-    def digest(self, value):
-        self['digest'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return (
-            f'{self.key_tag} {self.algorithm} {self.digest_type} {self.digest}'
-        )
 
     def template(self, params):
         if '{' not in self.digest:
@@ -413,8 +302,6 @@ class DsValue(EqualityTupleMixin, dict):
         new.digest = new.digest.format(**params)
         return new
 
-    def _equality_tuple(self):
-        return (self.key_tag, self.algorithm, self.digest_type, self.digest)
 
     def __repr__(self):
         return (

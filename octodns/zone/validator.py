@@ -1,6 +1,3 @@
-#
-#
-#
 
 from logging import getLogger
 
@@ -42,26 +39,12 @@ class ZoneValidatorRegistry:
             if validator.sets is None or sets & validator.sets:
                 self.active[validator.id] = validator
 
-    def enable(self, id):
-        if id not in self.available:
-            raise ZoneException(f'Unknown zone validator id "{id}"')
-        self.active[id] = self.available[id]
 
-    def disable(self, validator_id):
-        if validator_id.startswith('_'):
-            raise ZoneException(
-                f'Cannot disable bridge zone validator "{validator_id}"'
-            )
-        return self.active.pop(validator_id, None) is not None
 
     def reset_active(self):
         self.active.clear()
 
-    def registered(self):
-        return list(self.active.values())
 
-    def available_validators(self):
-        return list(self.available.values())
 
     def process_zone(self, zone):
         if not self.configured:
@@ -81,29 +64,6 @@ class ZoneValidatorRegistry:
 
 
 class ZoneValidator:
-    '''
-    Base class for zone-level validators.
-
-    Subclasses override ``validate`` to return a list of ValidationReason
-    objects describing any validation failures. An empty list indicates the
-    zone is valid. The zone validator receives the fully assembled desired
-    Zone and may examine any records within it. Because zone validators see
-    the whole zone at once, they are suited for cross-record checks (e.g.
-    requiring at least two MX values at the apex) that per-record validators
-    cannot perform.
-
-    Every zone validator instance has a non-empty ``id`` — a short, stable,
-    kebab-case identifier (e.g. ``'multi-value-mx'``). Config-registered
-    validators receive their config key as ``id`` automatically.
-
-    When creating ``ValidationReason`` instances, pass ``validator_id=self.id``
-    so that error output can attribute each reason to its source validator.
-
-    A config-registered validator whose id matches a built-in's replaces
-    that built-in in the registry — e.g. defining a ``validators:`` entry
-    named after a built-in mail zone validator swaps it out for a custom
-    instance with different parameters (such as enforcing mail/no-mail).
-    '''
 
     def __init__(self, id, sets=None):
         '''

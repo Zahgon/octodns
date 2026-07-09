@@ -1,6 +1,3 @@
-#
-#
-#
 
 from .base import Record, ValueMixin
 from .target import _TargetValue
@@ -12,10 +9,6 @@ class AliasValue(_TargetValue):
 
 
 class AliasRootValidator(RecordValidator):
-    '''
-    Restricts ALIAS records to the zone root — the non-standard ALIAS
-    type only has meaning at the apex.
-    '''
 
     def validate(self, record_cls, name, fqdn, data, disabled=None):
         if name != '':

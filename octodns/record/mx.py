@@ -1,6 +1,3 @@
-#
-#
-#
 
 from ..equality import EqualityTupleMixin
 from ..idna import idna_encode
@@ -15,11 +12,6 @@ from .validator import ValidationReason, ValueValidator
 
 
 class MxValueValidator(ValueValidator):
-    '''
-    Validates MX rdata: an integer-parsable ``preference`` (or legacy
-    ``priority`` alias) and a valid ``exchange`` FQDN (or legacy
-    ``value`` alias).
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -54,20 +46,6 @@ class MxValueValidator(ValueValidator):
 
 
 class MxValueRfcValidator(ValueValidator):
-    '''
-    Strict MX rdata validator per RFC 5321 and RFC 7505.
-
-    - ``preference`` must be in [0, 65535].
-    - When ``exchange`` is ``"."``, ``preference`` must be 0 (null MX
-      per RFC 7505 §3).
-    - When ``exchange`` is not ``"."``, it must be a valid FQDN.
-
-    Enabled as part of the ``strict`` validator set::
-
-      manager:
-        enabled:
-          - strict
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -116,17 +94,6 @@ class MxValueRfcValidator(ValueValidator):
 
 
 class MxValueBestPracticeValidator(ValueValidator):
-    '''
-    Checks that the MX ``exchange`` field ends with a trailing ``.``
-    (fully-qualified name).  Without the trailing dot resolvers may
-    append the host search domain, causing extra lookups.
-
-    Enabled as part of the ``best-practice`` validator set::
-
-      manager:
-        enabled:
-          - best-practice
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -140,9 +107,6 @@ class MxValueBestPracticeValidator(ValueValidator):
 
 
 class MxValueNotIpValidator(ValueValidator):
-    '''
-    Checks that the MX ``exchange`` field is not an IP address.
-    '''
 
     def validate(self, value_cls, data, _type):
         reasons = []
@@ -177,10 +141,8 @@ class MxValue(EqualityTupleMixin, dict):
                     'minimum': 0,
                     'maximum': 65535,
                 },
-                # legacy alias for preference
                 'priority': {'type': 'integer', 'minimum': 0, 'maximum': 65535},
                 'exchange': {'type': 'string'},
-                # legacy alias for exchange
                 'value': {'type': 'string'},
             },
             'allOf': [
@@ -199,30 +161,13 @@ class MxValue(EqualityTupleMixin, dict):
             ],
         }
 
-    @classmethod
-    def parse_rdata_text(cls, value):
-        try:
-            preference, exchange = value.split(' ')
-        except ValueError:
-            raise RrParseError()
-        try:
-            preference = int(preference)
-        except ValueError:
-            pass
-        exchange = unquote(exchange)
-        return {'preference': preference, 'exchange': exchange}
 
-    @classmethod
-    def process(cls, values):
-        return [cls(v) for v in values]
 
     def __init__(self, value):
-        # RFC1035 says preference, half the providers use priority
         try:
             preference = value['preference']
         except KeyError:
             preference = value['priority']
-        # UNTIL 1.0 remove value fallback
         try:
             exchange = value['exchange']
         except KeyError:
@@ -231,29 +176,11 @@ class MxValue(EqualityTupleMixin, dict):
             {'preference': int(preference), 'exchange': idna_encode(exchange)}
         )
 
-    @property
-    def preference(self):
-        return self['preference']
 
-    @preference.setter
-    def preference(self, value):
-        self['preference'] = value
 
-    @property
-    def exchange(self):
-        return self['exchange']
 
-    @exchange.setter
-    def exchange(self, value):
-        self['exchange'] = value
 
-    @property
-    def data(self):
-        return self
 
-    @property
-    def rdata_text(self):
-        return f'{self.preference} {self.exchange}'
 
     def template(self, params):
         if '{' not in self.exchange:
@@ -265,8 +192,6 @@ class MxValue(EqualityTupleMixin, dict):
     def __hash__(self):
         return hash((self.preference, self.exchange))
 
-    def _equality_tuple(self):
-        return (self.preference, self.exchange)
 
     def __repr__(self):
         return f"'{self.preference} {self.exchange}'"

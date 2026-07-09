@@ -1,18 +1,4 @@
-#
-#
-#
 
-'''
-Build a JSON Schema describing the octoDNS main configuration file.
-
-The schema covers all top-level sections of config.yaml: manager, providers,
-processors, validators, secret_handlers, and zones. Built-in core classes get
-tight property schemas; unknown (third-party) classes are allowed through
-with any kwargs as long as `class` is present.
-
-This schema is intended for external consumers (IDEs, CI lint). octoDNS's own
-validation is unchanged.
-'''
 
 _STRING_ARRAY = {'type': 'array', 'items': {'type': 'string'}}
 _STRING_LIST = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1}
@@ -53,7 +39,6 @@ def _pluggable_entry(class_branches, extra_props=None):
     }
 
 
-# ── Providers / Sources ───────────────────────────────────────────────────────
 
 _PROVIDER_BRANCHES = [
     _class_branch(
@@ -94,7 +79,6 @@ _PROVIDER_BRANCHES = [
     ),
 ]
 
-# ── Processors ────────────────────────────────────────────────────────────────
 
 _INCLUDE_TARGET = {'include_target': {'type': 'boolean'}}
 _ALLOWLIST_PROPS = {'allowlist': _STRING_LIST, **_INCLUDE_TARGET}
@@ -215,13 +199,11 @@ _PROCESSOR_BRANCHES = [
     _class_branch('octodns.processor.trailing_dots.EnsureTrailingDots', {}),
 ]
 
-# ── Secret handlers ───────────────────────────────────────────────────────────
 
 _SECRET_HANDLER_BRANCHES = [
     _class_branch('octodns.secret.environ.EnvironSecrets', {})
 ]
 
-# ── Plan outputs ──────────────────────────────────────────────────────────────
 
 _OUTPUT_FILENAME = {
     'output_filename': {'oneOf': [{'type': 'string'}, {'type': 'null'}]}
@@ -249,7 +231,6 @@ _PLAN_OUTPUT_BRANCHES = [
     _class_branch('octodns.provider.plan.PlanHtml', _OUTPUT_FILENAME),
 ]
 
-# ── Schema defs ───────────────────────────────────────────────────────────────
 
 _TYPE_TO_NAMES_MAP = {
     'type': 'object',
@@ -301,7 +282,6 @@ def _manager_def():
                             'disable_validators': _STRING_ARRAY,
                         },
                     },
-                    # Deprecated aliases kept for backwards compatibility
                     'validators': _TYPE_TO_NAMES_MAP,
                     'disable_validators': _TYPE_TO_NAMES_MAP,
                 },
@@ -317,10 +297,6 @@ def _manager_def():
 
 
 def _zone_validators_def():
-    # Per-zone validator config. Additive to the global
-    # `manager.validators` config; only disabling is currently supported
-    # (enabling/sets are global-only), so this intentionally exposes a
-    # subset of `_manager_def()`'s `validators` shape.
     return {
         'type': 'object',
         'additionalProperties': False,
@@ -406,7 +382,6 @@ def build_config_schema():
             'pluggable_provider': _pluggable_entry(_PROVIDER_BRANCHES),
             'pluggable_processor': _pluggable_entry(
                 _PROCESSOR_BRANCHES,
-                # lenient is accepted by all processors via BaseProcessor
                 extra_props={'lenient': {'type': 'boolean'}},
             ),
             'pluggable_validator': {
@@ -414,7 +389,6 @@ def build_config_schema():
                 'required': ['class'],
                 'properties': {
                     'class': {'type': 'string'},
-                    # types is popped by manager before passing kwargs to ctor
                     'types': {'oneOf': [{'type': 'string'}, _STRING_ARRAY]},
                 },
                 'additionalProperties': True,

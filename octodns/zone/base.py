@@ -1,6 +1,3 @@
-#
-#
-#
 
 import re
 from collections import defaultdict
@@ -14,16 +11,6 @@ from .validator import ZoneValidatorRegistry
 
 
 class SubzoneRecordException(Exception):
-    '''
-    Exception raised when a record belongs in a sub-zone but is added to the parent.
-
-    This exception is raised when attempting to add a record to a zone that
-    should actually be managed in a configured sub-zone. Only NS and DS records
-    are allowed at the sub-zone boundary.
-
-    :param record: The record that caused the exception.
-    :type record: octodns.record.base.Record
-    '''
 
     def __init__(self, msg, record):
         self.record = record
@@ -35,18 +22,6 @@ class SubzoneRecordException(Exception):
 
 
 class DuplicateRecordException(Exception):
-    '''
-    Exception raised when attempting to add a duplicate record to a zone.
-
-    A duplicate is defined as a record with the same name and type as an
-    existing record in the zone. The exception includes references to both
-    the existing and new records for debugging.
-
-    :param existing: The existing record in the zone.
-    :type existing: octodns.record.base.Record
-    :param new: The new record being added.
-    :type new: octodns.record.base.Record
-    '''
 
     def __init__(self, msg, existing, new):
         self.existing = existing
@@ -54,75 +29,23 @@ class DuplicateRecordException(Exception):
 
         if existing.context:
             if new.context:
-                # both have context
                 msg += f'\n  existing: {existing.context}\n  new:      {new.context}'
             else:
-                # only existing has context
                 msg += (
                     f'\n  existing: {existing.context}\n  new:      [UNKNOWN]'
                 )
         elif new.context:
-            # only new has context
             msg += f'\n  existing: [UNKNOWN]\n  new:      {new.context}'
-        # else no one has context
 
         super().__init__(msg)
 
 
 class InvalidNameError(Exception):
-    '''
-    Exception raised when a zone name is invalid.
-
-    Zone names must:
-    - End with a dot (.)
-    - Not contain double dots (..)
-    - Not contain whitespace
-    '''
 
     pass
 
 
 class Zone(object):
-    '''
-    Container for DNS records belonging to a single DNS zone.
-
-    A Zone represents a DNS zone and manages all the records within it. It
-    provides methods for adding, removing, and querying records, as well as
-    computing changes between zones and applying those changes.
-
-    Zones support copy-on-write semantics via the :meth:`copy` method, which
-    creates shallow copies that are hydrated on first modification. This allows
-    for efficient processing of zones through multiple stages without
-    unnecessary copying.
-
-    Key features:
-
-    - **Record management**: Add, remove, and query DNS records
-    - **Validation**: Enforce DNS standards (CNAME restrictions, sub-zone rules)
-    - **IDNA support**: Handle internationalized domain names
-    - **Sub-zone awareness**: Respect configured sub-zone boundaries
-    - **Change tracking**: Compute differences between desired and existing state
-    - **Copy-on-write**: Efficient shallow copying with lazy hydration
-
-    Example usage::
-
-      from octodns.zone import Zone
-      from octodns.record import Record
-
-      zone = Zone('example.com.', [])
-      record = Record.new(zone, 'www', {'type': 'A', 'ttl': 300, 'value': '1.2.3.4'})
-      zone.add_record(record)
-      zone.validate()
-
-      # Create a shallow copy
-      copy = zone.copy()
-      # Modifications to copy don't affect the original until hydrated
-
-    See Also:
-        - :doc:`/zone_lifecycle` for details on zone processing workflow
-        - :class:`octodns.record.base.Record`
-        - :class:`octodns.provider.base.BaseProvider`
-    '''
 
     log = getLogger('Zone')
     validators = ZoneValidatorRegistry()
@@ -212,19 +135,11 @@ class Zone(object):
                 f'Invalid zone name {name}, whitespace not allowed'
             )
 
-        # internally everything is idna
         self.name = idna_encode(str(name)) if name else name
-        # we'll keep a decoded version around for logs and errors
         self.decoded_name = idna_decode(self.name)
         self.sub_zones = sub_zones
-        # We're grouping by node, it allows us to efficiently search for
-        # duplicates and detect when CNAMEs co-exist with other records. Also
-        # node that we always store things with Record.name which will be idna
-        # encoded thus we don't have to deal with idna/utf8 collisions
         self._records = defaultdict(set)
         self._root_ns = None
-        # optional leading . to match empty hostname
-        # optional trailing . b/c some sources don't have it on their fqdn
         self._utf8_name_re = re.compile(fr'\.?{idna_decode(name)}?$')
         self._idna_name_re = re.compile(fr'\.?{self.name}?$')
 
@@ -233,101 +148,32 @@ class Zone(object):
         self.ignore_subzone_adds = ignore_subzone_adds
         self.context = context
 
-        # Kept raw (not named `validators` to avoid shadowing the
-        # class-level `validators` registry, see below) so `copy()` can
-        # forward it unchanged and any future per-zone validator knobs only
-        # need to be understood here, not by every caller that constructs a
-        # Zone.
         self.validators_config = validators or {}
         self.disabled_record_validators, self.disabled_zone_validators = (
             self._parse_validators_config(self.validators_config)
         )
 
-        # Copy-on-write semantics support, when `not None` this property will
-        # point to a location with records for this `Zone`. Once `hydrated`
-        # this property will be set to None
         self._origin = None
 
         self.log.debug('__init__: zone=%s, sub_zones=%s', self, sub_zones)
 
-    def _parse_validators_config(self, validators_config):
-        record_config = validators_config.get('record') or {}
-        disabled_record_validators = {}
-        for record_type, ids in (
-            record_config.get('disable_validators') or {}
-        ).items():
-            ids = set(ids)
-            for validator_id in ids:
-                if validator_id.startswith('_'):
-                    raise ZoneException(
-                        f'Cannot disable bridge validator "{validator_id}" in zone {self.decoded_name}'
-                    )
-            disabled_record_validators[record_type] = frozenset(ids)
-
-        zone_config = validators_config.get('zone') or {}
-        disabled_zone_validators = set()
-        for validator_id in zone_config.get('disable_validators') or []:
-            if validator_id.startswith('_'):
-                raise ZoneException(
-                    f'Cannot disable bridge zone validator "{validator_id}" in zone {self.decoded_name}'
-                )
-            disabled_zone_validators.add(validator_id)
-
-        return disabled_record_validators, frozenset(disabled_zone_validators)
 
     @property
     def records(self):
-        '''
-        Get all records in this zone.
-
-        Returns a set of all DNS records in the zone. If this is a shallow copy
-        (not yet hydrated), returns records from the origin zone.
-
-        :return: Set of all records in the zone.
-        :rtype: set[octodns.record.base.Record]
-        '''
-        if self._origin:
-            return self._origin.records
-        return set([r for _, node in self._records.items() for r in node])
+        pass
 
     @property
     def root_ns(self):
-        '''
-        Get the root NS record for this zone.
-
-        The root NS record is the NS record at the zone apex (empty hostname).
-        Returns None if no root NS record exists.
-
-        :return: The root NS record, or None if not present.
-        :rtype: octodns.record.ns.NsRecord or None
-        '''
-        if self._origin:
-            return self._origin.root_ns
-        return self._root_ns
+        pass
 
     @classmethod
     def register_zone_validator(cls, validator, replace=False):
         cls.validators.register(validator, replace=replace)
 
-    @classmethod
-    def enable_zone_validators(cls, sets):
-        cls.validators.enable_sets(sets)
 
-    @classmethod
-    def enable_zone_validator(cls, id):
-        cls.validators.enable(id)
 
-    @classmethod
-    def disable_zone_validator(cls, validator_id):
-        return cls.validators.disable(validator_id)
 
-    @classmethod
-    def registered_zone_validators(cls):
-        return cls.validators.registered()
 
-    @classmethod
-    def available_zone_validators(cls):
-        return cls.validators.available_validators()
 
     def validate(self, lenient=False):
         reasons = self.validators.process_zone(self)
@@ -410,10 +256,8 @@ class Zone(object):
         '''
         try:
             fqdn.encode('ascii')
-            # it's non-idna or idna encoded
             return self._idna_name_re.sub('', idna_encode(fqdn))
         except UnicodeEncodeError:
-            # it has utf8 chars
             return self._utf8_name_re.sub('', fqdn)
 
     def owns(self, _type, fqdn):
@@ -441,26 +285,20 @@ class Zone(object):
         if fqdn[-1] != '.':
             fqdn = f'{fqdn}.'
 
-        # if we exactly match the zone name we own it
         if fqdn == self.name:
             return True
 
-        # if we don't end with the zone's name on a boundary we aren't owned
         if not fqdn.endswith(f'.{self.name}'):
             return False
 
         hostname = self.hostname_from_fqdn(fqdn)
         if hostname in self.sub_zones:
-            # if our hostname matches a sub-zone exactly we have to be a NS
-            # record
             return _type == 'NS'
 
         for sub_zone in self.sub_zones:
             if hostname.endswith(f'.{sub_zone}'):
-                # this belongs under a sub-zone
                 return False
 
-        # otherwise we own it
         return True
 
     def add_record(self, record, replace=False, lenient=False):
@@ -501,9 +339,7 @@ class Zone(object):
         new_lenient = record.lenient
 
         if name in self.sub_zones:
-            # It's an exact match for a sub-zone
             if record._type not in ('NS', 'DS'):
-                # and not a NS or DS record, this should be in the sub
                 msg = f'Record {record.fqdn} is a managed sub-zone and not of type NS or DS'
                 if lenient or new_lenient:
                     self.log.warning(msg)
@@ -513,11 +349,8 @@ class Zone(object):
                 else:
                     raise SubzoneRecordException(msg, record)
         else:
-            # It's not an exact match so there has to be a `.` before the
-            # sub-zone for it to belong in there
             for sub_zone in self.sub_zones:
                 if name.endswith(f'.{sub_zone}'):
-                    # this should be in a sub
                     msg = f'Record {record.fqdn} is under a managed subzone'
                     if lenient or new_lenient:
                         self.log.warning(msg)
@@ -529,12 +362,10 @@ class Zone(object):
                     break
 
         if replace:
-            # will remove it if it exists
             self._records[name].discard(record)
 
         node = self._records[name]
         if record in node:
-            # We already have a record at this node of this type
             existing = [c for c in node if c == record][0]
             raise DuplicateRecordException(
                 f'Duplicate record {record.fqdn}, type {record._type}',
@@ -571,13 +402,6 @@ class Zone(object):
 
         self._records[record.name].discard(record)
 
-    # TODO: delete this at v2.0.0rc0
-    def _remove_record(self, record):
-        deprecated(
-            '_remove_record has been deprecated, used remove_record instead.  Will be removed in 2.0',
-            stacklevel=3,
-        )
-        return self.remove_record(record)
 
     def changes(self, desired, target):
         '''
@@ -605,14 +429,10 @@ class Zone(object):
         '''
         self.log.debug('changes: zone=%s, target=%s', self, target)
 
-        # Build up a hash of the desired records, thanks to our special
-        # __hash__ and __cmp__ on Record we'll be able to look up records that
-        # match name and _type with it
         desired_records = {r: r for r in desired.records}
 
         changes = []
 
-        # Find diffs & removes
         for record in self.records:
             if record.ignored:
                 continue
@@ -658,7 +478,6 @@ class Zone(object):
                         target.id,
                     )
                     continue
-                # record has been removed
                 self.log.debug(
                     'changes: zone=%s, removed record=%s', self, record
                 )
@@ -678,9 +497,6 @@ class Zone(object):
                         'changes: zone=%s, n.c. record=%s', self, record
                     )
 
-        # Find additions, things that are in desired, but missing in ourselves.
-        # This uses set math and our special __hash__ and __cmp__ functions as
-        # well
         for record in desired.records - self.records:
             if record.ignored:
                 continue
@@ -762,11 +578,8 @@ class Zone(object):
         origin = self._origin
         if origin is None:
             return False
-        # Need to clear this before the copy to prevent recursion
         self._origin = None
         for record in origin.records:
-            # Use lenient as we're copying origin and should take its records
-            # regardless
             self.add_record(record, lenient=True)
         return True
 

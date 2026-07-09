@@ -1,6 +1,3 @@
-#
-#
-#
 
 from .base import Record, ValuesMixin
 from .target import _TargetsValue
@@ -15,11 +12,6 @@ class PtrRecord(ValuesMixin, Record):
     _type = 'PTR'
     _value_type = PtrValue
 
-    # This is for backward compatibility with providers that don't support
-    # multi-value PTR records.
-    @property
-    def value(self):
-        return self.values[0]
 
 
 Record.register_type(PtrRecord)

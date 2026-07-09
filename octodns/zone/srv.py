@@ -1,17 +1,9 @@
-#
-#
-#
 
 from .base import Zone
 from .validator import ValidationReason, ZoneValidator
 
 
 class SrvTargetNotCnameZoneValidator(ZoneValidator):
-    '''
-    Checks that SRV records do not point to targets that are CNAMEs within the
-    same zone. Per RFC 2782, the SRV target must be an A/AAAA record, not a
-    CNAME.
-    '''
 
     def validate(self, zone):
         reasons = []
@@ -36,10 +28,6 @@ class SrvTargetNotCnameZoneValidator(ZoneValidator):
 
 
 class SrvTargetResolvableInZoneZoneValidator(ZoneValidator):
-    '''
-    Checks that ``SRV`` targets pointing to targets within the same zone have
-    corresponding address records.
-    '''
 
     def validate(self, zone):
         reasons = []

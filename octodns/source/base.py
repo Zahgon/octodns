@@ -1,50 +1,6 @@
-#
-#
-#
 
 
 class BaseSource(object):
-    '''
-    Base class for all octoDNS sources and providers.
-
-    Sources are responsible for loading DNS records from various backends into
-    octoDNS zones. They implement the ``populate`` method to read DNS data from
-    their respective data stores (YAML files, APIs, databases, etc.) and add
-    records to the provided zone.
-
-    Subclasses must define the following class attributes either statically or
-    prior to calling ``super().__init__``:
-
-    - **SUPPORTS**: Set of supported record types (e.g., ``{'A', 'AAAA', 'CNAME'}``)
-    - **SUPPORTS_GEO**: Boolean indicating if the source supports GeoDNS records
-    - **log**: Logger instance for the source
-
-    Optional class attributes:
-
-    - **SUPPORTS_MULTIVALUE_PTR**: Support for multiple PTR records (default: False)
-    - **SUPPORTS_POOL_VALUE_STATUS**: Support for pool value status flags (default: False)
-    - **SUPPORTS_ROOT_NS**: Support for root NS records (default: False)
-    - **SUPPORTS_DYNAMIC_SUBNETS**: Support for dynamic subnet-based routing (default: False)
-
-    Example usage::
-
-      sources:
-        config:
-          class: octodns.provider.yaml.YamlProvider
-          directory: ./config
-
-      zones:
-        example.com.:
-          sources:
-            - config
-          targets:
-            - route53
-
-    See Also:
-        - :class:`octodns.provider.yaml.YamlProvider`
-        - :class:`octodns.source.tinydns.TinyDnsFileSource`
-        - :class:`octodns.source.envvar.EnvVarSource`
-    '''
 
     SUPPORTS_MULTIVALUE_PTR = False
     SUPPORTS_POOL_VALUE_STATUS = False
@@ -80,17 +36,7 @@ class BaseSource(object):
 
     @property
     def SUPPORTS_DYNAMIC(self):
-        '''
-        Indicates whether this source supports dynamic records.
-
-        Dynamic records include advanced routing features like GeoDNS pools,
-        health checks, and weighted responses. Most sources do not support
-        dynamic records.
-
-        :return: True if dynamic records are supported, False otherwise.
-        :rtype: bool
-        '''
-        return False
+        pass
 
     def populate(self, zone, target=False, lenient=False):
         '''

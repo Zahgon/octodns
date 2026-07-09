@@ -1,7 +1,4 @@
 #!/usr/bin/env python
-'''
-octoDNS JSON Schema generator for zone or config YAML files
-'''
 
 import json
 import sys

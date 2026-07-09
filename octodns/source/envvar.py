@@ -15,45 +15,6 @@ class EnvironmentVariableNotFoundException(EnvVarSourceException):
 
 
 class EnvVarSource(BaseSource):
-    '''
-    This source allows for environment variables to be embedded at octodns
-    execution time into zones.  Intended to capture artifacts of deployment to
-    facilitate operational objectives.
-
-    The TXT record generated will only have a single value.
-
-    The record name cannot conflict with any other co-existing sources.  If
-    this occurs, an exception will be thrown.
-
-    Possible use cases include:
-     - Embedding a version number into a TXT record to monitor update
-       propagation across authoritative providers.
-     - Capturing identifying information about the deployment process to
-       record where and when the zone was updated.
-
-    version:
-        class: octodns.source.envvar.EnvVarSource
-        # The environment variable in question, in this example the username
-        # currently executing octodns
-        variable: USER
-        # The TXT record name to embed the value found at the above
-        # environment variable
-        name: deployuser
-        # The TTL of the TXT record (optional, default 60)
-        ttl: 3600
-
-    This source is then combined with other sources in the octodns config
-    file:
-
-    zones:
-      netflix.com.:
-        sources:
-          - yaml
-          - version
-        targets:
-          - ultra
-          - ns1
-    '''
 
     SUPPORTS_GEO = False
     SUPPORTS_DYNAMIC = False
@@ -100,8 +61,6 @@ class EnvVarSource(BaseSource):
 
         value = self._read_variable()
 
-        # We don't need to worry about conflicting records here because the
-        # manager will deconflict sources on our behalf.
         payload = {'ttl': self.ttl, 'type': 'TXT', 'values': [value]}
         record = Record.new(
             zone, self.name, payload, source=self, lenient=lenient

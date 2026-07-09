@@ -1,6 +1,3 @@
-#
-#
-#
 
 from argparse import ArgumentParser as _Base
 from logging import DEBUG, INFO, WARNING, Formatter, StreamHandler, getLogger
@@ -13,11 +10,6 @@ from octodns.yaml import safe_load
 
 
 class ArgumentParser(_Base):
-    '''
-    Manages argument parsing and adds some defaults and takes action on them.
-
-    Also manages logging setup.
-    '''
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -69,11 +61,8 @@ class ArgumentParser(_Base):
             with open(args.logging_config) as fh:
                 config = safe_load(fh.read(), enforce_order=False)
             dictConfig(config)
-            # if we're provided a logging_config we won't do any of our normal
-            # configuration
             return
 
-        # 7 is the length of the largest logging level, warning, that we're concerned with aligning.
         fmt = '%(asctime)s [%(thread)d] %(levelname)-7s %(name)s %(message)s'
         formatter = Formatter(fmt=fmt, datefmt='%Y-%m-%dT%H:%M:%S ')
         stream = stdout if args.log_stream_stdout else stderr
@@ -95,6 +84,4 @@ class ArgumentParser(_Base):
             logger.level = DEBUG
         elif args.quiet:
             logger.level = WARNING
-            # we still want plans to come out during quite so set the plan
-            # logger output to info in case the PlanLogger is being used
             getLogger('Plan').setLevel(INFO)

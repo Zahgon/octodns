@@ -1,7 +1,4 @@
 #!/usr/bin/env python
-'''
-Octo-DNS Multiplexer
-'''
 
 from octodns.cmds.args import ArgumentParser
 from octodns.manager import Manager

@@ -1,6 +1,3 @@
-#
-#
-#
 
 from .base import Record
 from .chunked import _ChunkedValue, _ChunkedValuesMixin
@@ -8,9 +5,6 @@ from .validator import RecordValidator, ValidationReason
 
 
 class SpfRecordTypeValidator(RecordValidator):
-    '''
-    Validates that the deprecated SPF record type is not used.
-    '''
 
     def validate(self, record_cls, name, fqdn, data, disabled=None):
         return [
